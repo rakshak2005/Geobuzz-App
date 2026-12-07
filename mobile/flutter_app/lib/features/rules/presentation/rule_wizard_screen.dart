@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_colors.dart';
+// [PREMIUM] Accent pass: the wizard now uses the forest/paper palette of the
+// redesigned workspace instead of the old cyan-on-slate theme. Logic untouched.
 import '../../../core/services/location_service.dart';
 import '../../../shared/models/geo_location.dart';
 import '../../../shared/models/rule_model.dart';
@@ -220,7 +222,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F6F8),
+      backgroundColor: const Color(0xFFF4F1E8),
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -231,11 +233,13 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
           style: const TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 18,
-            color: Color(0xFF0F172A),
+            fontFamily: 'PlayfairDisplay',
+            letterSpacing: -0.3,
+            color: Color(0xFF131A16),
           ),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A), size: 22),
+          icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF131A16), size: 22),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -258,7 +262,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                         if (isCompleted)
                           const Padding(
                             padding: EdgeInsets.only(right: 3.0),
-                            child: Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF00A2A5)),
+                            child: Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF14563F)),
                           ),
                         Text(
                           '${index + 1}. ${_stepNames[index]}',
@@ -266,8 +270,8 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                             fontSize: 11,
                             fontWeight: isCurrent ? FontWeight.w800 : (isCompleted ? FontWeight.w700 : FontWeight.w500),
                             color: isCurrent
-                                ? const Color(0xFF00A2A5)
-                                : (isCompleted ? const Color(0xFF0F172A) : const Color(0xFF94A3B8)),
+                                ? const Color(0xFF14563F)
+                                : (isCompleted ? const Color(0xFF131A16) : const Color(0xFF94A3B8)),
                           ),
                         ),
                       ],
@@ -285,7 +289,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                         margin: const EdgeInsets.symmetric(horizontal: 2),
                         decoration: BoxDecoration(
                           color: (isCompleted || isCurrent)
-                              ? const Color(0xFF00A2A5)
+                              ? const Color(0xFF14563F)
                               : const Color(0xFFE2E8F0),
                           borderRadius: BorderRadius.circular(3),
                         ),
@@ -317,7 +321,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                 Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF00A2A5),
+                    color: const Color(0xFF14563F),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 14),
@@ -368,7 +372,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                     child: ElevatedButton(
                       onPressed: _onNext,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF00A2A5),
+                        backgroundColor: const Color(0xFF14563F),
                         foregroundColor: Colors.white,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -428,7 +432,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF00A2A5),
+                  color: Color(0xFF14563F),
                   letterSpacing: 1.1,
                 ),
               ),
@@ -438,7 +442,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F172A),
+                  color: Color(0xFF131A16),
                 ),
               ),
               const SizedBox(height: 2),
@@ -449,12 +453,12 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
               const SizedBox(height: 12),
               TextField(
                 controller: _ruleNameController,
-                style: const TextStyle(fontSize: 14, color: Color(0xFF0F172A), fontWeight: FontWeight.w600),
+                style: const TextStyle(fontSize: 14, color: Color(0xFF131A16), fontWeight: FontWeight.w600),
                 decoration: InputDecoration(
                   labelText: 'Automation name',
                   hintText: 'e.g. Office — Silent mode, Bus stop alert',
                   labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
-                  prefixIcon: const Icon(Icons.edit_outlined, color: Color(0xFF00A2A5), size: 18),
+                  prefixIcon: const Icon(Icons.edit_outlined, color: Color(0xFF14563F), size: 18),
                   filled: true,
                   fillColor: const Color(0xFFF8FAFC),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -468,7 +472,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFF00A2A5), width: 1.5),
+                    borderSide: const BorderSide(color: Color(0xFF14563F), width: 1.5),
                   ),
                 ),
                 onChanged: (_) => setState(() {}),
@@ -476,12 +480,12 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
               const SizedBox(height: 10),
               TextField(
                 controller: _locationNameController,
-                style: const TextStyle(fontSize: 14, color: Color(0xFF0F172A), fontWeight: FontWeight.w600),
+                style: const TextStyle(fontSize: 14, color: Color(0xFF131A16), fontWeight: FontWeight.w600),
                 decoration: InputDecoration(
                   labelText: 'Place name',
                   hintText: 'Home, Office, College, Bus Stop...',
                   labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
-                  prefixIcon: const Icon(Icons.place_outlined, color: Color(0xFF00A2A5), size: 18),
+                  prefixIcon: const Icon(Icons.place_outlined, color: Color(0xFF14563F), size: 18),
                   suffixIcon: TextButton(
                     onPressed: () {
                       final cachedPos = LocationService.instance.currentPosition.value;
@@ -494,7 +498,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                     },
                     child: const Text(
                       'Use current',
-                      style: TextStyle(color: Color(0xFF00A2A5), fontWeight: FontWeight.w700, fontSize: 12),
+                      style: TextStyle(color: Color(0xFF14563F), fontWeight: FontWeight.w700, fontSize: 12),
                     ),
                   ),
                   filled: true,
@@ -510,7 +514,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFF00A2A5), width: 1.5),
+                    borderSide: const BorderSide(color: Color(0xFF14563F), width: 1.5),
                   ),
                 ),
                 onChanged: (_) => setState(() {}),
@@ -553,7 +557,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF00A2A5),
+              color: Color(0xFF14563F),
               letterSpacing: 1.1,
             ),
           ),
@@ -563,7 +567,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF0F172A),
+              color: Color(0xFF131A16),
             ),
           ),
           const SizedBox(height: 4),
@@ -610,7 +614,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                       color: isSelected ? const Color(0xFFE3F7F5) : Colors.white,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: isSelected ? const Color(0xFF00A2A5) : const Color(0xFFE2E8F0),
+                        color: isSelected ? const Color(0xFF14563F) : const Color(0xFFE2E8F0),
                         width: isSelected ? 1.5 : 1,
                       ),
                     ),
@@ -624,14 +628,14 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
-                              color: isSelected ? const Color(0xFF007A7C) : const Color(0xFF0F172A),
+                              color: isSelected ? const Color(0xFF007A7C) : const Color(0xFF131A16),
                             ),
                           ),
                         ),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: isSelected ? const Color(0xFF00A2A5) : const Color(0xFFF1F5F9),
+                            color: isSelected ? const Color(0xFF14563F) : const Color(0xFFF1F5F9),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -651,7 +655,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                           ),
                         ),
                         if (isSelected)
-                          const Icon(Icons.check_circle_rounded, color: Color(0xFF00A2A5), size: 18),
+                          const Icon(Icons.check_circle_rounded, color: Color(0xFF14563F), size: 18),
                       ],
                     ),
                   ),
@@ -676,7 +680,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                   children: [
                     const Text(
                       'Custom Radius Slider',
-                      style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A), fontSize: 14),
+                      style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF131A16), fontSize: 14),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -694,10 +698,10 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                 const SizedBox(height: 8),
                 SliderTheme(
                   data: SliderTheme.of(context).copyWith(
-                    activeTrackColor: const Color(0xFF00A2A5),
+                    activeTrackColor: const Color(0xFF14563F),
                     inactiveTrackColor: const Color(0xFFE2E8F0),
-                    thumbColor: const Color(0xFF00A2A5),
-                    overlayColor: const Color(0xFF00A2A5).withValues(alpha: 0.15),
+                    thumbColor: const Color(0xFF14563F),
+                    overlayColor: const Color(0xFF14563F).withValues(alpha: 0.15),
                   ),
                   child: Slider(
                     value: _radiusMeters,
@@ -725,7 +729,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             ),
             child: const Row(
               children: [
-                Icon(Icons.lightbulb_outline_rounded, color: Color(0xFF00A2A5), size: 18),
+                Icon(Icons.lightbulb_outline_rounded, color: Color(0xFF14563F), size: 18),
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -753,7 +757,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF00A2A5),
+              color: Color(0xFF14563F),
               letterSpacing: 1.1,
             ),
           ),
@@ -763,7 +767,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF0F172A),
+              color: Color(0xFF131A16),
             ),
           ),
           const SizedBox(height: 4),
@@ -813,20 +817,20 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: _triggerImmediatelyIfInside ? const Color(0xFF00A2A5) : const Color(0xFFE2E8F0),
+                color: _triggerImmediatelyIfInside ? const Color(0xFF14563F) : const Color(0xFFE2E8F0),
               ),
             ),
             child: SwitchListTile(
               title: const Text(
                 'Trigger immediately if already inside radius',
-                style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w700, fontSize: 13.5),
+                style: TextStyle(color: Color(0xFF131A16), fontWeight: FontWeight.w700, fontSize: 13.5),
               ),
               subtitle: const Text(
                 'Test the automation right away if you are already at this location.',
                 style: TextStyle(color: Color(0xFF64748B), fontSize: 11.5),
               ),
               value: _triggerImmediatelyIfInside,
-              activeColor: const Color(0xFF00A2A5),
+              activeColor: const Color(0xFF14563F),
               onChanged: (val) {
                 setState(() => _triggerImmediatelyIfInside = val);
               },
@@ -854,7 +858,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
           color: isSelected ? const Color(0xFFE3F7F5) : Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? const Color(0xFF00A2A5) : const Color(0xFFE2E8F0),
+            color: isSelected ? const Color(0xFF14563F) : const Color(0xFFE2E8F0),
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -863,10 +867,10 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             Container(
               padding: const EdgeInsets.all(9),
               decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFF00A2A5) : const Color(0xFFF1F5F9),
+                color: isSelected ? const Color(0xFF14563F) : const Color(0xFFF1F5F9),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(icon, color: isSelected ? Colors.white : const Color(0xFF00A2A5), size: 20),
+              child: Icon(icon, color: isSelected ? Colors.white : const Color(0xFF14563F), size: 20),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -880,7 +884,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                         style: TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 14.5,
-                          color: isSelected ? const Color(0xFF007A7C) : const Color(0xFF0F172A),
+                          color: isSelected ? const Color(0xFF007A7C) : const Color(0xFF131A16),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -903,7 +907,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
               ),
             ),
             if (isSelected)
-              const Icon(Icons.check_circle_rounded, color: Color(0xFF00A2A5), size: 20),
+              const Icon(Icons.check_circle_rounded, color: Color(0xFF14563F), size: 20),
           ],
         ),
       ),
@@ -922,7 +926,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF00A2A5),
+              color: Color(0xFF14563F),
               letterSpacing: 1.1,
             ),
           ),
@@ -932,7 +936,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF0F172A),
+              color: Color(0xFF131A16),
             ),
           ),
           const SizedBox(height: 4),
@@ -1030,7 +1034,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
           color: isSelected ? const Color(0xFFE3F7F5) : Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? const Color(0xFF00A2A5) : const Color(0xFFE2E8F0),
+            color: isSelected ? const Color(0xFF14563F) : const Color(0xFFE2E8F0),
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -1039,7 +1043,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFF00A2A5) : accentColor.withValues(alpha: 0.12),
+                color: isSelected ? const Color(0xFF14563F) : accentColor.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(icon, color: isSelected ? Colors.white : accentColor, size: 18),
@@ -1054,7 +1058,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 13.5,
-                      color: isSelected ? const Color(0xFF007A7C) : const Color(0xFF0F172A),
+                      color: isSelected ? const Color(0xFF007A7C) : const Color(0xFF131A16),
                     ),
                   ),
                   Text(
@@ -1067,7 +1071,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
               ),
             ),
             if (isSelected)
-              const Icon(Icons.check_circle_rounded, color: Color(0xFF00A2A5), size: 18),
+              const Icon(Icons.check_circle_rounded, color: Color(0xFF14563F), size: 18),
           ],
         ),
       ),
@@ -1088,7 +1092,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('Target sound mode',
-                  style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A), fontSize: 14)),
+                  style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF131A16), fontSize: 14)),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 value: _soundProfileMode,
@@ -1107,7 +1111,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
               ),
               const SizedBox(height: 16),
               const Text('When leaving place',
-                  style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A), fontSize: 14)),
+                  style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF131A16), fontSize: 14)),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 value: _exitSoundProfileMode,
@@ -1144,7 +1148,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text('Alarm duration',
-                      style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A), fontSize: 14)),
+                      style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF131A16), fontSize: 14)),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
@@ -1165,9 +1169,9 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                   return ChoiceChip(
                     label: Text('$sec sec'),
                     selected: isSelected,
-                    selectedColor: const Color(0xFF00A2A5),
+                    selectedColor: const Color(0xFF14563F),
                     backgroundColor: Colors.white,
-                    side: BorderSide(color: isSelected ? const Color(0xFF00A2A5) : const Color(0xFFCBD5E1)),
+                    side: BorderSide(color: isSelected ? const Color(0xFF14563F) : const Color(0xFFCBD5E1)),
                     labelStyle: TextStyle(
                       color: isSelected ? Colors.white : const Color(0xFF1E293B),
                       fontWeight: FontWeight.w700,
@@ -1179,10 +1183,10 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
               ),
               const SizedBox(height: 14),
               SwitchListTile(
-                title: const Text('Vibrate when the alarm rings', style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w600, fontSize: 13.5)),
+                title: const Text('Vibrate when the alarm rings', style: TextStyle(color: Color(0xFF131A16), fontWeight: FontWeight.w600, fontSize: 13.5)),
                 subtitle: const Text('Vibration pattern triggers with sound', style: TextStyle(color: Color(0xFF64748B), fontSize: 11.5)),
                 value: _alarmVibrate,
-                activeTrackColor: const Color(0xFF00A2A5),
+                activeTrackColor: const Color(0xFF14563F),
                 activeThumbColor: Colors.white,
                 onChanged: (val) => setState(() => _alarmVibrate = val),
               ),
@@ -1225,10 +1229,10 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
               ),
               const SizedBox(height: 12),
               SwitchListTile(
-                title: const Text('One-time trigger', style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w600, fontSize: 13.5)),
+                title: const Text('One-time trigger', style: TextStyle(color: Color(0xFF131A16), fontWeight: FontWeight.w600, fontSize: 13.5)),
                 subtitle: const Text('Disable automation automatically once triggered', style: TextStyle(color: Color(0xFF64748B), fontSize: 11.5)),
                 value: _isOneTimeReminder,
-                activeTrackColor: const Color(0xFF00A2A5),
+                activeTrackColor: const Color(0xFF14563F),
                 activeThumbColor: Colors.white,
                 onChanged: (val) => setState(() => _isOneTimeReminder = val),
               ),
@@ -1249,7 +1253,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('${_selectedAction.displayName} Automation',
-                  style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A), fontSize: 14)),
+                  style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF131A16), fontSize: 14)),
               const SizedBox(height: 8),
               const Text(
                 'GeoBuzz will prompt an interactive one-tap toggle when entering or leaving this place.',
@@ -1277,7 +1281,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF00A2A5),
+              color: Color(0xFF14563F),
               letterSpacing: 1.1,
             ),
           ),
@@ -1287,7 +1291,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF0F172A),
+              color: Color(0xFF131A16),
             ),
           ),
           const SizedBox(height: 4),
@@ -1303,10 +1307,10 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFF00A2A5), width: 1.5),
+              border: Border.all(color: const Color(0xFF14563F), width: 1.5),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF00A2A5).withValues(alpha: 0.08),
+                  color: const Color(0xFF14563F).withValues(alpha: 0.08),
                   blurRadius: 16,
                   offset: const Offset(0, 4),
                 ),
@@ -1323,7 +1327,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                         color: const Color(0xFFE3F7F5),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Icon(Icons.place_rounded, color: Color(0xFF00A2A5), size: 22),
+                      child: const Icon(Icons.place_rounded, color: Color(0xFF14563F), size: 22),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -1337,7 +1341,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
                             style: const TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
-                              color: Color(0xFF0F172A),
+                              color: Color(0xFF131A16),
                             ),
                           ),
                           Text(
@@ -1388,7 +1392,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: const TextStyle(color: Color(0xFF64748B), fontSize: 13.5)),
-          Text(value, style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w700, fontSize: 13.5)),
+          Text(value, style: const TextStyle(color: Color(0xFF131A16), fontWeight: FontWeight.w700, fontSize: 13.5)),
         ],
       ),
     );
