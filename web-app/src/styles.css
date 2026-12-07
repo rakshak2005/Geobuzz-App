@@ -1625,6 +1625,10 @@ select.field__input {
     rgba(143, 199, 168, 0) 90deg
   );
   animation: sweep 7s linear infinite;
+  /* Promote the sweep to its own compositor layer so the rotating gradient
+     never repaints the rest of the dashboard. */
+  will-change: transform;
+  transform: translateZ(0);
 }
 
 @keyframes sweep {

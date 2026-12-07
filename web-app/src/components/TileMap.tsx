@@ -72,6 +72,13 @@ export function TileMap({
   const [size, setSize] = useState({ width: 640, height });
   const [view, setView] = useState({ ...center, zoom: initialZoom });
   const drag = useRef<{ x: number; y: number; lat: number; lng: number } | null>(null);
+  const frame = useRef<number | null>(null);
+  const pending = useRef<{ x: number; y: number } | null>(null);
+
+  // OSM serves tiles per integer zoom level. Callers pass fractional zooms for
+  // a nicer default framing, so round once here — otherwise the URL becomes
+  // /14.5/x/y.png and the server returns 404s (blank map).
+  const zoom = Math.round(view.zoom);
 
   useEffect(() => {
     setView((current) => ({ ...current, lat: center.lat, lng: center.lng }));
@@ -88,14 +95,20 @@ export function TileMap({
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    };
+  }, []);
+
   const viewport = useMemo(() => {
-    const centerPx = project(view.lat, view.lng, view.zoom);
+    const centerPx = project(view.lat, view.lng, zoom);
     const topLeft = {
       x: centerPx.x - size.width / 2,
       y: centerPx.y - size.height / 2,
     };
     const tiles: Array<{ key: string; src: string; left: number; top: number }> = [];
-    const tileCount = 2 ** view.zoom;
+    const tileCount = 2 ** zoom;
     const startX = Math.floor(topLeft.x / TILE_SIZE);
     const endX = Math.floor((topLeft.x + size.width) / TILE_SIZE);
     const startY = Math.floor(topLeft.y / TILE_SIZE);
@@ -106,15 +119,15 @@ export function TileMap({
         if (y < 0 || y >= tileCount) continue;
         const wrappedX = ((x % tileCount) + tileCount) % tileCount;
         tiles.push({
-          key: `${view.zoom}-${x}-${y}`,
-          src: `https://tile.openstreetmap.org/${view.zoom}/${wrappedX}/${y}.png`,
+          key: `${zoom}-${x}-${y}`,
+          src: `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${y}.png`,
           left: Math.round(x * TILE_SIZE - topLeft.x),
           top: Math.round(y * TILE_SIZE - topLeft.y),
         });
       }
     }
     return { topLeft, tiles };
-  }, [view, size.width, size.height]);
+  }, [view.lat, view.lng, zoom, size.width, size.height]);
 
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -133,26 +146,41 @@ export function TileMap({
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (!interactive || !drag.current) return;
-      const start = drag.current;
-      const centerPx = project(start.lat, start.lng, view.zoom);
-      const next = unproject(
-        centerPx.x - (event.clientX - start.x),
-        centerPx.y - (event.clientY - start.y),
-        view.zoom,
-      );
-      setView((current) => ({ ...current, lat: next.lat, lng: next.lng }));
+      // [PERF] Coalesce pointer events to one state update per animation frame.
+      // Without this a fast drag schedules dozens of React renders per frame and
+      // the tiles visibly lag behind the cursor.
+      pending.current = { x: event.clientX, y: event.clientY };
+      if (frame.current !== null) return;
+      frame.current = requestAnimationFrame(() => {
+        frame.current = null;
+        const point = pending.current;
+        const start = drag.current;
+        if (!point || !start) return;
+        const centerPx = project(start.lat, start.lng, zoom);
+        const next = unproject(
+          centerPx.x - (point.x - start.x),
+          centerPx.y - (point.y - start.y),
+          zoom,
+        );
+        setView((current) => ({ ...current, lat: next.lat, lng: next.lng }));
+      });
     },
-    [interactive, view.zoom],
+    [interactive, zoom],
   );
 
   const endDrag = useCallback(() => {
     drag.current = null;
+    pending.current = null;
+    if (frame.current !== null) {
+      cancelAnimationFrame(frame.current);
+      frame.current = null;
+    }
   }, []);
 
   const shiftZoom = useCallback((delta: number) => {
     setView((current) => ({
       ...current,
-      zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, current.zoom + delta)),
+      zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(current.zoom) + delta)),
     }));
   }, []);
 
@@ -164,6 +192,7 @@ export function TileMap({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
+      onPointerCancel={endDrag}
       onPointerLeave={endDrag}
     >
       <div className="tilemap__canvas">
@@ -174,17 +203,17 @@ export function TileMap({
             src={tile.src}
             alt=""
             draggable={false}
-            loading="lazy"
+            decoding="async"
             style={{ left: tile.left, top: tile.top }}
           />
         ))}
 
         {markers.map((marker) => {
-          const point = project(marker.lat, marker.lng, view.zoom);
+          const point = project(marker.lat, marker.lng, zoom);
           const left = point.x - viewport.topLeft.x;
           const top = point.y - viewport.topLeft.y;
           const ring = marker.radius
-            ? metersToPixels(marker.radius, marker.lat, view.zoom)
+            ? metersToPixels(marker.radius, marker.lat, zoom)
             : 0;
           const color = marker.color ?? '#14563F';
           return (
