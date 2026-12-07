@@ -1,0 +1,186 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { api, friendlyError } from './api';
+import { useAuth } from './auth';
+import type { HistoryEntry, Rule, RuleDraft } from './types';
+
+interface WorkspaceState {
+  rules: Rule[];
+  history: HistoryEntry[];
+  loading: boolean;
+  error: string | null;
+  refresh: () => Promise<void>;
+  saveRule: (draft: RuleDraft, id?: string) => Promise<boolean>;
+  toggleRule: (rule: Rule) => Promise<void>;
+  deleteRule: (id: string) => Promise<boolean>;
+  testRule: (rule: Rule) => Promise<void>;
+  clearHistory: () => Promise<boolean>;
+  dismissError: () => void;
+}
+
+const WorkspaceContext = createContext<WorkspaceState | null>(null);
+
+export function WorkspaceProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const [rules, setRules] = useState<Rule[]>([]);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [rulesResult, historyResult] = await Promise.all([
+        api.listRules(),
+        api.listHistory(),
+      ]);
+      setRules(rulesResult.data ?? []);
+      setHistory(historyResult.data ?? []);
+    } catch (err) {
+      setError(friendlyError(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) {
+      setRules([]);
+      setHistory([]);
+      return;
+    }
+    void refresh();
+  }, [user, refresh]);
+
+  const saveRule = useCallback(
+    async (draft: RuleDraft, id?: string) => {
+      try {
+        const result = id
+          ? await api.updateRule(id, draft)
+          : await api.createRule(draft);
+        setRules((current) => {
+          if (id) {
+            return current.map((rule) => (rule.id === id ? result.data : rule));
+          }
+          return [result.data, ...current];
+        });
+        return true;
+      } catch (err) {
+        setError(friendlyError(err));
+        return false;
+      }
+    },
+    [],
+  );
+
+  const toggleRule = useCallback(async (rule: Rule) => {
+    // Optimistic: the switch should feel instant.
+    setRules((current) =>
+      current.map((item) =>
+        item.id === rule.id ? { ...item, isActive: !item.isActive } : item,
+      ),
+    );
+    try {
+      const result = await api.toggleRule(rule.id);
+      setRules((current) =>
+        current.map((item) => (item.id === rule.id ? result.data : item)),
+      );
+    } catch (err) {
+      setRules((current) =>
+        current.map((item) =>
+          item.id === rule.id ? { ...item, isActive: rule.isActive } : item,
+        ),
+      );
+      setError(friendlyError(err));
+    }
+  }, []);
+
+  const deleteRule = useCallback(async (id: string) => {
+    try {
+      await api.deleteRule(id);
+      setRules((current) => current.filter((rule) => rule.id !== id));
+      return true;
+    } catch (err) {
+      setError(friendlyError(err));
+      return false;
+    }
+  }, []);
+
+  const testRule = useCallback(async (rule: Rule) => {
+    const trigger = rule.trigger.type === 'EXIT' ? 'EXIT' : 'ENTER';
+    try {
+      const result = await api.createHistory({
+        ruleId: rule.id,
+        ruleName: rule.name,
+        locationName: rule.location.name,
+        triggerType: trigger,
+        actionType: rule.action.type,
+        status: 'SUCCESS',
+        message: 'Test trigger from the GeoBuzz web app',
+      });
+      setHistory((current) => [result.data, ...current]);
+    } catch (err) {
+      setError(friendlyError(err));
+    }
+  }, []);
+
+  const clearHistory = useCallback(async () => {
+    try {
+      await api.clearHistory();
+      setHistory([]);
+      return true;
+    } catch (err) {
+      setError(friendlyError(err));
+      return false;
+    }
+  }, []);
+
+  const value = useMemo<WorkspaceState>(
+    () => ({
+      rules,
+      history,
+      loading,
+      error,
+      refresh,
+      saveRule,
+      toggleRule,
+      deleteRule,
+      testRule,
+      clearHistory,
+      dismissError: () => setError(null),
+    }),
+    [
+      rules,
+      history,
+      loading,
+      error,
+      refresh,
+      saveRule,
+      toggleRule,
+      deleteRule,
+      testRule,
+      clearHistory,
+    ],
+  );
+
+  return (
+    <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
+  );
+}
+
+export function useWorkspace(): WorkspaceState {
+  const context = useContext(WorkspaceContext);
+  if (!context) {
+    throw new Error('useWorkspace must be used inside <WorkspaceProvider>');
+  }
+  return context;
+}
