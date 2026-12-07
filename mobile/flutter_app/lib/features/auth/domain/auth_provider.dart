@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/config/api_config.dart';
+import '../../../firebase_options.dart';
 
 // ============================================================================
 // GEOBUZZ PREMIUM REDESIGN — [PREMIUM] authentication reliability
@@ -78,42 +82,56 @@ class AuthProvider extends ChangeNotifier {
         return;
       }
 
+      // [PREMIUM] Restore the local session immediately so the splash screen
+      // never waits on the network. Validation happens in the background and
+      // only signs the visitor out when the server explicitly rejects the JWT.
       _isAuthenticated = true;
-
-      // [PREMIUM] Validate the saved JWT with the backend. If it has expired we
-      // clear the session now instead of letting every later API call fail.
-      // Network failures keep the session (offline-first behaviour).
-      try {
-        final response = await _dio.get(
-          '/auth/me',
-          options: Options(headers: {'Authorization': 'Bearer $_token'}),
-        );
-        final data = response.data;
-        if (data is Map && data['data'] is Map) {
-          final user = Map<String, dynamic>.from(data['data'] as Map);
-          _userName = (user['name'] ?? _userName)?.toString();
-          _userEmail = (user['email'] ?? _userEmail)?.toString();
-          await _persistProfileOnly(
-            _userName ?? '',
-            _userEmail ?? '',
-          );
-        }
-      } on DioException catch (e) {
-        final status = e.response?.statusCode;
-        if (status == 401 || status == 403) {
-          await _clearStorage();
-          _token = null;
-          _isAuthenticated = false;
-        }
-        // Any other error (offline, timeout, 5xx) keeps the local session.
-      }
+      notifyListeners();
+      unawaited(_refreshProfile());
     } catch (_) {
       _token = null;
       _userName = null;
       _userEmail = null;
       _isAuthenticated = false;
+      notifyListeners();
     }
-    notifyListeners();
+  }
+
+  /// [PREMIUM] Background profile refresh. Network failures keep the session
+  /// (offline-first); only a 401/403 clears it.
+  Future<void> _refreshProfile() async {
+    final token = _token;
+    if (token == null || token.isEmpty) return;
+    try {
+      final response = await _dio.get(
+        '/auth/me',
+        options: Options(headers: {'Authorization': 'Bearer $token'}),
+      );
+      if (_token != token) return; // signed out or switched account meanwhile
+      final data = response.data;
+      if (data is Map && data['data'] is Map) {
+        final user = Map<String, dynamic>.from(data['data'] as Map);
+        final name = (user['name'] ?? _userName)?.toString();
+        final email = (user['email'] ?? _userEmail)?.toString();
+        if (name != _userName || email != _userEmail) {
+          _userName = name;
+          _userEmail = email;
+          await _persistProfileOnly(name ?? '', email ?? '');
+          notifyListeners();
+        }
+      }
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if ((status == 401 || status == 403) && _token == token) {
+        await _clearStorage();
+        _token = null;
+        _isAuthenticated = false;
+        notifyListeners();
+      }
+      // Timeouts/offline/5xx keep the local session.
+    } catch (_) {
+      // Ignore transient profile-refresh errors.
+    }
   }
 
   Future<void> _persistProfileOnly(String userName, String email) async {
@@ -340,6 +358,15 @@ class AuthProvider extends ChangeNotifier {
     fb.UserCredential? credential;
 
     try {
+      // [PREMIUM] main() paints the UI before Firebase finishes initialising.
+      // Wait for the default app here so a fast Google tap never hits
+      // "No Firebase App '[DEFAULT]' has been created".
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+      }
+
       final googleProvider = fb.GoogleAuthProvider();
       googleProvider.addScope('email');
       googleProvider.addScope('profile');

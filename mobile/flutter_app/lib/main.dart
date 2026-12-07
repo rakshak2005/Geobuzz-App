@@ -1,9 +1,10 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'firebase_options.dart';
-import 'core/constants/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/domain/auth_provider.dart';
 import 'features/rules/domain/rule_provider.dart';
@@ -14,6 +15,15 @@ import 'shared/widgets/geobuzz_preloader.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // [PREMIUM] Start the UI immediately and initialise Firebase in the
+  // background. Awaiting Firebase here delayed first paint by hundreds of
+  // milliseconds on every launch, even when Google sign-in was never used.
+  runApp(const GeoBuzzApp());
+  unawaited(_initFirebase());
+}
+
+Future<void> _initFirebase() async {
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
@@ -21,7 +31,6 @@ void main() async {
   } catch (e) {
     debugPrint('Firebase init notice: $e');
   }
-  runApp(const GeoBuzzApp());
 }
 
 class GeoBuzzApp extends StatelessWidget {
@@ -65,11 +74,17 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _checkInitialNavigation() async {
-    await Future.delayed(const Duration(milliseconds: 1000));
-
-    if (!mounted) return;
+    // [PREMIUM] No artificial one-second wait. We only hold the splash for a
+    // minimum of ~300 ms so the brand does not flash, and the session read is
+    // local (the backend refresh happens in the background).
+    final started = DateTime.now();
     final authProvider = context.read<AuthProvider>();
     await authProvider.checkAuthStatus();
+
+    final elapsed = DateTime.now().difference(started);
+    if (elapsed < const Duration(milliseconds: 300)) {
+      await Future.delayed(const Duration(milliseconds: 300) - elapsed);
+    }
 
     if (!mounted) return;
 
@@ -91,7 +106,8 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F6F7),
+      // [PREMIUM] Warm paper splash so launch matches the redesigned interior.
+      backgroundColor: const Color(0xFFF4F1E8),
       body: SafeArea(
         child: Center(
           child: Padding(
@@ -111,7 +127,7 @@ class _SplashScreenState extends State<SplashScreen> {
                         style: TextStyle(
                           fontSize: 34,
                           fontWeight: FontWeight.w900,
-                          color: Color(0xFF0F172A),
+                          color: Color(0xFF131A16),
                           letterSpacing: -0.5,
                         ),
                       ),
@@ -120,7 +136,7 @@ class _SplashScreenState extends State<SplashScreen> {
                         style: TextStyle(
                           fontSize: 34,
                           fontWeight: FontWeight.w900,
-                          color: AppColors.primary,
+                          color: Color(0xFF14563F),
                           letterSpacing: -0.5,
                         ),
                       ),
