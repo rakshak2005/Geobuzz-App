@@ -6,13 +6,18 @@ try {
   dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
 } catch (_) {}
 
-const DATABASE_URL = process.env.DATABASE_URL || 
-  'postgresql://neondb_owner:npg_Zkn8brI6Xafw@ep-solitary-violet-az648tl2-pooler.c-3.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require';
+const DATABASE_URL = process.env.DATABASE_URL; // require DATABASE_URL to be set in .env
 
 let pool = null;
 
 const createPool = async () => {
   if (pool) return pool;
+
+  if (!DATABASE_URL) {
+    throw new Error(
+      'DATABASE_URL is not configured. Copy backend/.env.example to backend/.env and set your PostgreSQL connection string.'
+    );
+  }
 
   const url = new URL(DATABASE_URL);
   const hostname = url.hostname;

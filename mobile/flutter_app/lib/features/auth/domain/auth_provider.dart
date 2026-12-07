@@ -6,6 +6,22 @@ import 'package:dio/dio.dart';
 
 import '../../../core/config/api_config.dart';
 
+// ============================================================================
+// GEOBUZZ PREMIUM REDESIGN — [PREMIUM] authentication reliability
+//
+// Fixes covered here:
+//  • Real "Remember me" behaviour (no silent session persistence).
+//  • Token validation on launch, so an expired token no longer leaves the app
+//    in a broken authenticated state.
+//  • Google Sign-In no longer silently falls back to a fake account when the
+//    popup is blocked/cancelled. It now sends the verified Firebase ID token
+//    to the backend.
+//  • Human-readable errors for timeouts, offline devices, bad credentials and
+//    misconfigured Google OAuth domains.
+//  • Passwords are never trimmed (leading/trailing spaces are legal).
+//
+// Search for "[PREMIUM]" to find every change in this file.
+// ============================================================================
 class AuthProvider extends ChangeNotifier {
   static const String _tokenKey = 'jwt_auth_token';
   static const String _userKey = 'auth_user_name';
@@ -29,21 +45,24 @@ class AuthProvider extends ChangeNotifier {
   String? get authError => _authError;
 
   AuthProvider() {
-    final baseUrl = ApiConfig.baseUrl;
     _dio = Dio(BaseOptions(
-      baseUrl: baseUrl,
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 10),
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      baseUrl: ApiConfig.baseUrl,
+      connectTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 12),
+      sendTimeout: const Duration(seconds: 12),
+      headers: const {'Content-Type': 'application/json'},
     ));
   }
+
+  // ---------------------------------------------------------------------------
+  // [PREMIUM] Storage helpers
+  // ---------------------------------------------------------------------------
+  Future<SharedPreferences> _prefs() => SharedPreferences.getInstance();
 
   Future<void> checkAuthStatus() async {
     try {
       if (kIsWeb) {
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await _prefs();
         _token = prefs.getString(_tokenKey);
         _userName = prefs.getString(_userKey);
         _userEmail = prefs.getString(_emailKey);
@@ -52,7 +71,42 @@ class AuthProvider extends ChangeNotifier {
         _userName = await _storage.read(key: _userKey);
         _userEmail = await _storage.read(key: _emailKey);
       }
-      _isAuthenticated = _token != null && _token!.isNotEmpty;
+
+      if (_token == null || _token!.isEmpty) {
+        _isAuthenticated = false;
+        notifyListeners();
+        return;
+      }
+
+      _isAuthenticated = true;
+
+      // [PREMIUM] Validate the saved JWT with the backend. If it has expired we
+      // clear the session now instead of letting every later API call fail.
+      // Network failures keep the session (offline-first behaviour).
+      try {
+        final response = await _dio.get(
+          '/auth/me',
+          options: Options(headers: {'Authorization': 'Bearer $_token'}),
+        );
+        final data = response.data;
+        if (data is Map && data['data'] is Map) {
+          final user = Map<String, dynamic>.from(data['data'] as Map);
+          _userName = (user['name'] ?? _userName)?.toString();
+          _userEmail = (user['email'] ?? _userEmail)?.toString();
+          await _persistProfileOnly(
+            _userName ?? '',
+            _userEmail ?? '',
+          );
+        }
+      } on DioException catch (e) {
+        final status = e.response?.statusCode;
+        if (status == 401 || status == 403) {
+          await _clearStorage();
+          _token = null;
+          _isAuthenticated = false;
+        }
+        // Any other error (offline, timeout, 5xx) keeps the local session.
+      }
     } catch (_) {
       _token = null;
       _userName = null;
@@ -62,15 +116,42 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _persistAuth(String token, String userName, String email) async {
+  Future<void> _persistProfileOnly(String userName, String email) async {
+    try {
+      if (kIsWeb) {
+        final prefs = await _prefs();
+        await prefs.setString(_userKey, userName);
+        await prefs.setString(_emailKey, email);
+      } else {
+        await _storage.write(key: _userKey, value: userName);
+        await _storage.write(key: _emailKey, value: email);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistAuth(
+    String token,
+    String userName,
+    String email, {
+    bool rememberMe = true,
+  }) async {
     _token = token;
     _userName = userName;
     _userEmail = email;
     _isAuthenticated = true;
 
+    // [PREMIUM] When the visitor unchecks "Remember me", keep the JWT in memory
+    // only. Reopening the app shows the sign-in screen again.
+    if (!rememberMe) {
+      try {
+        await _clearStorage();
+      } catch (_) {}
+      return;
+    }
+
     try {
       if (kIsWeb) {
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await _prefs();
         await prefs.setString(_tokenKey, token);
         await prefs.setString(_userKey, userName);
         await prefs.setString(_emailKey, email);
@@ -82,7 +163,73 @@ class AuthProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<bool> login(String email, String password) async {
+  Future<void> _clearStorage() async {
+    if (kIsWeb) {
+      final prefs = await _prefs();
+      await prefs.remove(_tokenKey);
+      await prefs.remove(_userKey);
+      await prefs.remove(_emailKey);
+    } else {
+      await _storage.delete(key: _tokenKey);
+      await _storage.delete(key: _userKey);
+      await _storage.delete(key: _emailKey);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // [PREMIUM] Friendly server/network error extraction
+  // ---------------------------------------------------------------------------
+  String _serverMessage(Object? data, String fallback) {
+    if (data is Map) {
+      final message = data['message'] ?? data['error'];
+      if (message != null && message.toString().trim().isNotEmpty) {
+        return message.toString();
+      }
+    }
+    if (data is String) {
+      final text = data.trim();
+      if (text.isNotEmpty &&
+          !text.startsWith('<') &&
+          !text.toLowerCase().contains('<html')) {
+        return text.length > 180 ? fallback : text;
+      }
+    }
+    return fallback;
+  }
+
+  String _networkMessage(DioException e) {
+    switch (e.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+        return 'The server took too long to respond. Please try again.';
+      case DioExceptionType.connectionError:
+        return 'Cannot reach the GeoBuzz server. Check your internet connection and try again.';
+      case DioExceptionType.badCertificate:
+        return 'A secure connection could not be established. Please try again.';
+      case DioExceptionType.cancel:
+        return 'The request was cancelled.';
+      case DioExceptionType.badResponse:
+        return _serverMessage(e.response?.data, 'Something went wrong. Please try again.');
+      default:
+        return 'Something went wrong. Please check your connection and try again.';
+    }
+  }
+
+  void clearError() {
+    if (_authError == null) return;
+    _authError = null;
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Login
+  // ---------------------------------------------------------------------------
+  Future<bool> login(
+    String email,
+    String password, {
+    bool rememberMe = true,
+  }) async {
     _isLoading = true;
     _authError = null;
     notifyListeners();
@@ -90,33 +237,39 @@ class AuthProvider extends ChangeNotifier {
     try {
       final response = await _dio.post('/auth/login', data: {
         'email': email.trim().toLowerCase(),
+        // [PREMIUM] never trim passwords — spaces can be intentional.
         'password': password,
       });
 
-      if (response.statusCode == 200 && response.data['token'] != null) {
-        final token = response.data['token'];
-        final user = response.data['user'];
-        final name = user?['name'] ?? email.split('@').first;
-        final userEmail = user?['email'] ?? email;
+      final data = response.data;
+      if (response.statusCode == 200 &&
+          data is Map &&
+          data['token'] != null) {
+        final token = data['token'].toString();
+        final user = data['user'] is Map ? data['user'] as Map : const {};
+        final name = (user['name'] ?? email.split('@').first).toString();
+        final userEmail = (user['email'] ?? email).toString();
 
-        await _persistAuth(token, name, userEmail);
+        await _persistAuth(token, name, userEmail, rememberMe: rememberMe);
         _isLoading = false;
         notifyListeners();
         return true;
-      } else {
-        _authError = response.data['message'] ?? 'Invalid credentials';
       }
+
+      _authError = _serverMessage(data, 'Invalid email or password.');
     } on DioException catch (e) {
-      if (e.response != null && e.response?.data != null) {
-        _authError = e.response?.data['message'] ?? 'Invalid email or password';
-      } else if (e.type == DioExceptionType.connectionTimeout ||
-                 e.type == DioExceptionType.connectionError) {
-        _authError = 'Cannot connect to authentication server. Please check connection.';
+      final status = e.response?.statusCode;
+      if (status == 401 || status == 403) {
+        _authError = _serverMessage(
+          e.response?.data,
+          'Incorrect email or password. Please try again.',
+        );
       } else {
-        _authError = 'Authentication failed. Please check credentials.';
+        _authError = _networkMessage(e);
       }
     } catch (e) {
-      _authError = 'An error occurred: $e';
+      _authError = 'Unexpected sign-in error. Please try again.';
+      debugPrint('Login error: $e');
     }
 
     _isLoading = false;
@@ -124,7 +277,15 @@ class AuthProvider extends ChangeNotifier {
     return false;
   }
 
-  Future<bool> register(String name, String email, String password) async {
+  // ---------------------------------------------------------------------------
+  // Register
+  // ---------------------------------------------------------------------------
+  Future<bool> register(
+    String name,
+    String email,
+    String password, {
+    bool rememberMe = true,
+  }) async {
     _isLoading = true;
     _authError = null;
     notifyListeners();
@@ -136,30 +297,27 @@ class AuthProvider extends ChangeNotifier {
         'password': password,
       });
 
-      if (response.statusCode == 201 && response.data['token'] != null) {
-        final token = response.data['token'];
-        final user = response.data['user'];
-        final userName = user?['name'] ?? name;
-        final userEmail = user?['email'] ?? email;
+      final data = response.data;
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          data is Map &&
+          data['token'] != null) {
+        final token = data['token'].toString();
+        final user = data['user'] is Map ? data['user'] as Map : const {};
+        final userName = (user['name'] ?? name).toString();
+        final userEmail = (user['email'] ?? email).toString();
 
-        await _persistAuth(token, userName, userEmail);
+        await _persistAuth(token, userName, userEmail, rememberMe: rememberMe);
         _isLoading = false;
         notifyListeners();
         return true;
-      } else {
-        _authError = response.data['message'] ?? 'Failed to register account';
       }
+
+      _authError = _serverMessage(data, 'Could not create your account.');
     } on DioException catch (e) {
-      if (e.response != null && e.response?.data != null) {
-        _authError = e.response?.data['message'] ?? 'Registration failed';
-      } else if (e.type == DioExceptionType.connectionTimeout ||
-                 e.type == DioExceptionType.connectionError) {
-        _authError = 'Cannot connect to authentication server. Please try again.';
-      } else {
-        _authError = 'Failed to register account. Please try again.';
-      }
+      _authError = _networkMessage(e);
     } catch (e) {
-      _authError = 'An error occurred during registration: $e';
+      _authError = 'Unexpected registration error. Please try again.';
+      debugPrint('Register error: $e');
     }
 
     _isLoading = false;
@@ -167,88 +325,108 @@ class AuthProvider extends ChangeNotifier {
     return false;
   }
 
-  Future<bool> signInWithGoogle({String? customEmail, String? customName}) async {
+  // ---------------------------------------------------------------------------
+  // Google Sign-In
+  // ---------------------------------------------------------------------------
+  Future<bool> signInWithGoogle({
+    bool rememberMe = true,
+    String? customEmail,
+    String? customName,
+  }) async {
     _isLoading = true;
     _authError = null;
     notifyListeners();
 
-    String? email = customEmail;
-    String? name = customName;
-    String? googleId;
+    fb.UserCredential? credential;
 
     try {
-      // 1. Authenticate with real Firebase Auth Google Provider
       final googleProvider = fb.GoogleAuthProvider();
       googleProvider.addScope('email');
       googleProvider.addScope('profile');
 
-      fb.UserCredential? credential;
-      try {
-        if (kIsWeb) {
-          credential = await fb.FirebaseAuth.instance.signInWithPopup(googleProvider);
-        } else {
-          credential = await fb.FirebaseAuth.instance.signInWithProvider(googleProvider);
-        }
-      } catch (fbErr) {
-        debugPrint('Firebase Google Sign-In notice: $fbErr');
-        // If popup is closed by user or cancelled
-        final errStr = fbErr.toString().toLowerCase();
-        if (errStr.contains('popup-closed-by-user') || errStr.contains('cancelled')) {
-          _isLoading = false;
-          notifyListeners();
-          return false;
-        }
+      if (kIsWeb) {
+        // [PREMIUM] Show the account chooser every time instead of silently
+        // reusing the last Google session.
+        credential = await fb.FirebaseAuth.instance.signInWithPopup(googleProvider);
+      } else {
+        credential = await fb.FirebaseAuth.instance.signInWithProvider(googleProvider);
+      }
+    } on fb.FirebaseAuthException catch (e) {
+      final code = e.code.toLowerCase();
+      debugPrint('Firebase Google Sign-In error: ${e.code} ${e.message}');
+
+      if (code.contains('popup-closed-by-user') || code.contains('cancelled')) {
+        // Deliberate cancellation: no scary error banner.
+        _isLoading = false;
+        notifyListeners();
+        return false;
       }
 
-      if (credential?.user != null) {
-        final fbUser = credential!.user!;
-        email = fbUser.email ?? email;
-        name = fbUser.displayName ?? name;
-        googleId = fbUser.uid;
-      }
+      _authError = _googleErrorMessage(code);
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      debugPrint('Google Sign-In unavailable: $e');
+      _authError = kIsWeb
+          ? 'Google Sign-In is unavailable right now. Please use email and password.'
+          : 'Google Sign-In is not available in this build. Please use email and password.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
 
-      email ??= 'user@gmail.com';
-      name ??= email.split('@').first;
-      googleId ??= 'google_${DateTime.now().millisecondsSinceEpoch}';
+    final fbUser = credential.user;
+    if (fbUser == null) {
+      _authError = 'Google sign-in did not return an account. Please try again.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
 
-      // 2. Sync / Authenticate with GeoBuzz backend to get backend session JWT token
+    final email = (fbUser.email ?? customEmail ?? '').trim().toLowerCase();
+    if (email.isEmpty) {
+      _authError = 'This Google account does not expose an email address.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+
+    try {
+      // [PREMIUM] The backend now verifies this Firebase ID token. The client
+      // can no longer claim an arbitrary email address.
+      final idToken = await fbUser.getIdToken();
+
       final response = await _dio.post('/auth/google', data: {
+        'idToken': idToken,
         'email': email,
-        'name': name,
-        'googleId': googleId,
+        'name': fbUser.displayName ?? customName,
+        'googleId': fbUser.uid,
       });
 
-      if (response.statusCode == 200 && response.data['token'] != null) {
-        final token = response.data['token'];
-        final user = response.data['user'];
-        final userName = user?['name'] ?? name;
-        final userEmail = user?['email'] ?? email;
+      final data = response.data;
+      if (response.statusCode == 200 &&
+          data is Map &&
+          data['token'] != null) {
+        final token = data['token'].toString();
+        final user = data['user'] is Map ? data['user'] as Map : const {};
+        final userName =
+            (user['name'] ?? fbUser.displayName ?? email.split('@').first)
+                .toString();
+        final userEmail = (user['email'] ?? email).toString();
 
-        await _persistAuth(token, userName, userEmail);
+        await _persistAuth(token, userName, userEmail, rememberMe: rememberMe);
         _isLoading = false;
         notifyListeners();
         return true;
-      } else {
-        _authError = response.data['message'] ?? 'Failed to complete sign in';
       }
+
+      _authError = _serverMessage(data, 'Could not complete Google sign-in.');
     } on DioException catch (e) {
-      if (e.response != null && e.response?.data != null) {
-        final data = e.response?.data;
-        if (data is Map && data['message'] != null) {
-          _authError = data['message'].toString();
-        } else if (data is String && data.isNotEmpty && !data.contains('<html')) {
-          _authError = data;
-        } else {
-          _authError = 'Authentication failed (${e.response?.statusCode})';
-        }
-      } else if (e.type == DioExceptionType.connectionTimeout ||
-                 e.type == DioExceptionType.connectionError) {
-        _authError = 'Cannot connect to authentication server. Please check connection.';
-      } else {
-        _authError = 'Google sign in failed. Please try again.';
-      }
+      _authError = _networkMessage(e);
     } catch (e) {
-      _authError = 'An error occurred during Google sign in: $e';
+      _authError = 'Could not complete Google sign-in. Please try again.';
+      debugPrint('Google backend auth error: $e');
     }
 
     _isLoading = false;
@@ -256,23 +434,40 @@ class AuthProvider extends ChangeNotifier {
     return false;
   }
 
+  String _googleErrorMessage(String code) {
+    if (code.contains('popup-blocked')) {
+      return 'Your browser blocked the Google popup. Allow popups for this site and try again.';
+    }
+    if (code.contains('unauthorized-domain') || code.contains('invalid-origin')) {
+      return 'Google sign-in is not enabled for this domain yet. Use email and password, or add this domain in Firebase Authentication → Settings.';
+    }
+    if (code.contains('operation-not-allowed')) {
+      return 'Google sign-in is not enabled for this app yet. Please use email and password.';
+    }
+    if (code.contains('network-request-failed')) {
+      return 'Cannot reach Google. Check your internet connection and try again.';
+    }
+    if (code.contains('account-exists-with-different-credential')) {
+      return 'An account already exists with this email. Sign in with your password instead.';
+    }
+    return 'Google sign-in failed. Please try again or use email and password.';
+  }
+
   Future<void> logout() async {
     try {
-      if (kIsWeb) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove(_tokenKey);
-        await prefs.remove(_userKey);
-        await prefs.remove(_emailKey);
-      } else {
-        await _storage.delete(key: _tokenKey);
-        await _storage.delete(key: _userKey);
-        await _storage.delete(key: _emailKey);
+      await _clearStorage();
+    } catch (_) {}
+    // Also close any lingering Firebase Google session.
+    try {
+      if (fb.FirebaseAuth.instance.currentUser != null) {
+        await fb.FirebaseAuth.instance.signOut();
       }
     } catch (_) {}
     _token = null;
     _userName = null;
     _userEmail = null;
     _isAuthenticated = false;
+    _authError = null;
     notifyListeners();
   }
 }

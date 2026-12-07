@@ -280,13 +280,13 @@ class AuthHeader extends StatelessWidget {
             delay: Duration(milliseconds: 120),
             child: Center(
               child: GeoBuzzBrandLogo(
-                size: 46,
+                size: 36,
                 showText: false,
                 isDark: true,
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
         ],
         const EntranceFade(
           delay: Duration(milliseconds: 180),
@@ -294,37 +294,37 @@ class AuthHeader extends StatelessWidget {
             'AUTOMATE BY LOCATION',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 10,
               fontWeight: FontWeight.w600,
-              letterSpacing: 1.8,
+              letterSpacing: 1.6,
               color: kAuthCyan,
             ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         EntranceFade(
           delay: const Duration(milliseconds: 240),
           child: Text(
             isLogin ? 'Welcome back to GeoBuzz' : 'Create your account',
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontSize: 26,
+              fontSize: 22,
               fontWeight: FontWeight.w600,
               color: Colors.white,
-              letterSpacing: -0.5,
+              letterSpacing: -0.4,
             ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         const EntranceFade(
           delay: Duration(milliseconds: 300),
           child: Text(
             'Your places and automations, ready when you are.',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 13.5,
+              fontSize: 12.5,
               color: Color(0xBFFFFFFF),
-              height: 1.45,
+              height: 1.35,
             ),
           ),
         ),
@@ -449,6 +449,7 @@ class AuthInput extends StatefulWidget {
     this.suffixIcon,
     this.autofillHints,
     this.onFieldSubmitted,
+    this.onChanged,
   });
 
   /// When null, no label row is rendered (the parent provides its own,
@@ -464,6 +465,8 @@ class AuthInput extends StatefulWidget {
   final Widget? suffixIcon;
   final Iterable<String>? autofillHints;
   final ValueChanged<String>? onFieldSubmitted;
+  // [PREMIUM] let the screen clear stale server errors as the visitor types.
+  final ValueChanged<String>? onChanged;
 
   @override
   State<AuthInput> createState() => _AuthInputState();
@@ -515,6 +518,7 @@ class _AuthInputState extends State<AuthInput> {
               textInputAction: widget.textInputAction,
               autofillHints: widget.autofillHints,
               onFieldSubmitted: widget.onFieldSubmitted,
+              onChanged: widget.onChanged,
               style: const TextStyle(
                 fontSize: 14,
                 color: Colors.white,
@@ -535,7 +539,7 @@ class _AuthInputState extends State<AuthInput> {
                 fillColor: Colors.white.withValues(alpha: 0.07),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 15,
+                  vertical: 11,
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -617,7 +621,7 @@ class _PrimaryAuthButtonState extends State<PrimaryAuthButton> {
         duration: const Duration(milliseconds: 100),
         curve: Curves.easeOut,
         child: SizedBox(
-          height: 50,
+          height: 44,
           width: double.infinity,
           child: ElevatedButton(
             onPressed: widget.isLoading ? null : widget.onPressed,
@@ -742,7 +746,7 @@ class _GoogleSignInButtonState extends State<GoogleSignInButton> {
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        height: 48,
+        height: 42,
         width: double.infinity,
         decoration: BoxDecoration(
           color: _hovered

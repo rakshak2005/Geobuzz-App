@@ -3,6 +3,13 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+// ============================================================================
+// GEOBUZZ PREMIUM REDESIGN — [PREMIUM] smooth authentication flow
+// Fixes: remember-me is now honoured, passwords are never trimmed, duplicate
+// submissions are ignored, Google errors are shown inline, and the previous
+// fake "password reset sent" toast was replaced by an honest recovery dialog.
+// Search for "[PREMIUM]" to find every change.
+// ============================================================================
 import '../../../shared/widgets/hero_video_background.dart';
 import '../domain/auth_provider.dart';
 import '../../home/presentation/responsive_scaffold.dart';
@@ -41,6 +48,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   void _selectMode(bool isLogin) {
     if (_isLogin == isLogin) return;
+    context.read<AuthProvider>().clearError();
     setState(() {
       _isLogin = isLogin;
       _inlineError = null;
@@ -48,6 +56,14 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _submit() async {
+    // [PREMIUM] Guard against double taps while a request is in flight.
+    final current = context.read<AuthProvider>();
+    if (current.isLoading) return;
+
+    // Clear any stale server error as soon as the visitor retries.
+    current.clearError();
+    setState(() => _inlineError = null);
+
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = context.read<AuthProvider>();
@@ -56,23 +72,21 @@ class _AuthScreenState extends State<AuthScreen> {
     if (_isLogin) {
       success = await authProvider.login(
         _emailController.text.trim(),
-        _passwordController.text.trim(),
+        // [PREMIUM] Do not trim passwords: spaces may be part of the password.
+        _passwordController.text,
+        rememberMe: _keepMeSignedIn,
       );
     } else {
       if (_passwordController.text != _confirmPasswordController.text) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Passwords do not match'),
-            backgroundColor: Color(0xFFEF4444),
-          ),
-        );
+        setState(() => _inlineError = 'Passwords do not match.');
         return;
       }
 
       success = await authProvider.register(
         _nameController.text.trim(),
         _emailController.text.trim(),
-        _passwordController.text.trim(),
+        _passwordController.text,
+        rememberMe: _keepMeSignedIn,
       );
     }
 
@@ -97,13 +111,13 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _signInWithGoogle() async {
     final authProvider = context.read<AuthProvider>();
-    // Pre-fill email or let user pick/enter email if provided
-    final currentEmail = _emailController.text.trim();
-    final name = _nameController.text.trim();
+    if (authProvider.isLoading) return;
+
+    authProvider.clearError();
+    setState(() => _inlineError = null);
 
     final success = await authProvider.signInWithGoogle(
-      customEmail: currentEmail.isNotEmpty ? currentEmail : null,
-      customName: name.isNotEmpty ? name : null,
+      rememberMe: _keepMeSignedIn,
     );
 
     if (!mounted) return;
@@ -125,13 +139,96 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  // [PREMIUM] Clear stale server errors as soon as the visitor edits a field.
+  void _handleFieldChanged(String _) {
+    if (_inlineError != null) setState(() => _inlineError = null);
+    context.read<AuthProvider>().clearError();
+  }
+
+  // [PREMIUM] The old implementation showed a fake "reset link sent" message
+  // even though no email was ever sent. This dialog is honest about the
+  // current recovery options and gives the visitor a next step.
   void _forgotPassword() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Password reset link sent to your email.'),
-        backgroundColor: Color(0xFF00A2A5),
-      ),
+    final emailController = TextEditingController(
+      text: _emailController.text.trim(),
     );
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.lock_reset_rounded, color: kAuthCyan, size: 22),
+              SizedBox(width: 9),
+              Text(
+                'Password recovery',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'If you created your account with Google, use "Continue with Google" to sign back in.',
+                style: TextStyle(fontSize: 13.5, height: 1.45),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: emailController,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Account email',
+                  prefixIcon: Icon(Icons.mail_outline_rounded),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'For email accounts, contact support and we will verify your identity before resetting the password.',
+                style: TextStyle(fontSize: 12.5, height: 1.45),
+              ),
+              const SizedBox(height: 8),
+              const SelectableText(
+                'support@geobuzz.app',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF007A7C),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final email = emailController.text.trim();
+                Navigator.of(dialogContext).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      email.isEmpty
+                          ? 'Email support@geobuzz.app to recover your account.'
+                          : 'Email support@geobuzz.app from $email to recover your account.',
+                    ),
+                    backgroundColor: const Color(0xFF0F172A),
+                  ),
+                );
+              },
+              child: const Text('Got it'),
+            ),
+          ],
+        );
+      },
+    ).whenComplete(emailController.dispose);
   }
 
   @override
@@ -188,18 +285,18 @@ class _AuthScreenState extends State<AuthScreen> {
                       return SingleChildScrollView(
                         padding: EdgeInsets.symmetric(
                           horizontal: hPad,
-                          vertical: 12,
+                          vertical: isShort ? 6 : 10,
                         ),
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
-                            minHeight: viewport.maxHeight <= 24
+                            minHeight: viewport.maxHeight <= 20
                                 ? 0.0
-                                : viewport.maxHeight - 24,
+                                : viewport.maxHeight - 20,
                           ),
                           child: Center(
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(
-                                maxWidth: 460,
+                                maxWidth: 490,
                               ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -209,8 +306,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                     isLogin: _isLogin,
                                     compact: isShort,
                                   ),
-                                  SizedBox(
-                                      height: isShort || isSmall ? 12 : 16),
+                                  const SizedBox(height: 10),
                                   EntranceFade(
                                     delay: const Duration(milliseconds: 380),
                                     slide: 18,
@@ -241,6 +337,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                       onToggleRemember: (value) => setState(
                                         () => _keepMeSignedIn = value ?? true,
                                       ),
+                                      onFieldChanged: _handleFieldChanged,
                                       onForgotPassword: _forgotPassword,
                                       onSubmit: _submit,
                                       onGoogleSignIn: _signInWithGoogle,
@@ -293,6 +390,7 @@ class _AuthCard extends StatelessWidget {
     required this.onTogglePassword,
     required this.onToggleConfirmPassword,
     required this.onToggleRemember,
+    required this.onFieldChanged,
     required this.onForgotPassword,
     required this.onSubmit,
     required this.onGoogleSignIn,
@@ -314,6 +412,7 @@ class _AuthCard extends StatelessWidget {
   final VoidCallback onTogglePassword;
   final VoidCallback onToggleConfirmPassword;
   final ValueChanged<bool?> onToggleRemember;
+  final ValueChanged<String> onFieldChanged;
   final VoidCallback onForgotPassword;
   final VoidCallback onSubmit;
   final VoidCallback onGoogleSignIn;
@@ -326,7 +425,10 @@ class _AuthCard extends StatelessWidget {
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: Container(
-          padding: EdgeInsets.all(isSmall ? 20 : 26),
+          padding: EdgeInsets.symmetric(
+            horizontal: isSmall ? 18 : 24,
+            vertical: isSmall ? 16 : 20,
+          ),
           decoration: BoxDecoration(
             borderRadius: radius,
             gradient: const LinearGradient(
@@ -359,7 +461,7 @@ class _AuthCard extends StatelessWidget {
                     isLogin: isLogin,
                     onSelect: onSelectMode,
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 12),
                   if (!isLogin) ...[
                     AuthInput(
                       label: 'Full name',
@@ -368,11 +470,12 @@ class _AuthCard extends StatelessWidget {
                       prefixIcon: Icons.person_outline_rounded,
                       keyboardType: TextInputType.name,
                       autofillHints: const [AutofillHints.name],
+                      onChanged: onFieldChanged,
                       validator: (val) => val == null || val.trim().isEmpty
                           ? 'Please enter your name'
                           : null,
                     ),
-                    const SizedBox(height: 15),
+                    const SizedBox(height: 10),
                   ],
                   AuthInput(
                     label: 'Email address',
@@ -380,7 +483,9 @@ class _AuthCard extends StatelessWidget {
                     hintText: 'you@example.com',
                     prefixIcon: Icons.mail_outline_rounded,
                     keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
                     autofillHints: const [AutofillHints.email],
+                    onChanged: onFieldChanged,
                     validator: (val) {
                       if (val == null || val.trim().isEmpty) {
                         return 'Please enter email';
@@ -391,7 +496,7 @@ class _AuthCard extends StatelessWidget {
                       return null;
                     },
                   ),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     crossAxisAlignment: CrossAxisAlignment.center,
@@ -399,7 +504,7 @@ class _AuthCard extends StatelessWidget {
                       const Text(
                         'Password',
                         style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w500,
                           color: Color(0xE6FFFFFF),
                         ),
@@ -416,7 +521,7 @@ class _AuthCard extends StatelessWidget {
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             foregroundColor: kAuthCyan,
                             textStyle: const TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -424,15 +529,18 @@ class _AuthCard extends StatelessWidget {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 7),
+                  const SizedBox(height: 5),
                   AuthInput(
                     controller: passwordController,
                     hintText: 'Enter your password',
                     prefixIcon: Icons.lock_outline_rounded,
                     obscureText: obscurePassword,
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) => onSubmit(),
                     autofillHints: isLogin
                         ? const [AutofillHints.password]
                         : const [AutofillHints.newPassword],
+                    onChanged: onFieldChanged,
                     suffixIcon: _VisibilityToggle(
                       obscured: obscurePassword,
                       onPressed: onTogglePassword,
@@ -448,7 +556,7 @@ class _AuthCard extends StatelessWidget {
                     },
                   ),
                   if (!isLogin) ...[
-                    const SizedBox(height: 15),
+                    const SizedBox(height: 10),
                     AuthInput(
                       label: 'Confirm password',
                       controller: confirmPasswordController,
@@ -456,6 +564,7 @@ class _AuthCard extends StatelessWidget {
                       prefixIcon: Icons.lock_outline_rounded,
                       obscureText: obscureConfirmPassword,
                       autofillHints: const [AutofillHints.newPassword],
+                      onChanged: onFieldChanged,
                       suffixIcon: _VisibilityToggle(
                         obscured: obscureConfirmPassword,
                         onPressed: onToggleConfirmPassword,
@@ -471,52 +580,52 @@ class _AuthCard extends StatelessWidget {
                       },
                     ),
                   ],
-                  const SizedBox(height: 9),
+                  const SizedBox(height: 7),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       SizedBox(
-                        height: 19,
-                        width: 19,
+                        height: 18,
+                        width: 18,
                         child: Checkbox(
                           value: keepMeSignedIn,
                           activeColor: kAuthCyan,
                           checkColor: kAuthCyanInk,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(5),
+                            borderRadius: BorderRadius.circular(4),
                           ),
                           side: const BorderSide(
                             color: Color(0x66FFFFFF),
-                            width: 1.5,
+                            width: 1.4,
                           ),
                           onChanged: onToggleRemember,
                         ),
                       ),
                       const SizedBox(width: 8),
                       const Text(
-                        'Remember me',
+                        'Keep me signed in',
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 12.5,
                           color: Color(0xB3FFFFFF),
                         ),
                       ),
                     ],
                   ),
                   AuthInlineError(message: inlineError),
-                  const SizedBox(height: 17),
+                  const SizedBox(height: 12),
                   PrimaryAuthButton(
                     label: isLogin ? 'Sign in' : 'Create account',
                     isLoading: isLoading,
                     onPressed: onSubmit,
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   const AuthDivider(),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   GoogleSignInButton(
                     isLoading: isLoading,
                     onPressed: onGoogleSignIn,
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   RichText(
                     textAlign: TextAlign.center,
                     text: const TextSpan(
