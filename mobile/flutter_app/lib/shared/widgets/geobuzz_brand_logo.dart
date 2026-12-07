@@ -44,6 +44,9 @@ class GeoBuzzBrandLogo extends StatelessWidget {
             'assets/images/logo.png',
             width: size,
             height: size,
+            // [PERF] Decode at ~3x display size (retina) instead of the full
+            // source resolution.
+            cacheWidth: (size * 3).round(),
             fit: BoxFit.contain,
             errorBuilder: (context, error, stackTrace) {
               return Container(
