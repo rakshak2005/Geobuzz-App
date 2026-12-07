@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -420,35 +418,42 @@ class _AuthCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(isSmall ? 20 : 22);
-    return ClipRRect(
-      borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+    // [PREMIUM] This card used a full-size BackdropFilter blur(18). Every
+    // keystroke rebuilt the card and forced the GPU to re-blur the looping
+    // video behind it — the main source of typing lag on the sign-in screen.
+    // A quiet translucent surface reads the same over the poster and costs
+    // nothing to repaint.
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        color: const Color(0xF0182430),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.14),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.35),
+            blurRadius: 28,
+            offset: const Offset(0, 16),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
         child: Container(
           padding: EdgeInsets.symmetric(
             horizontal: isSmall ? 18 : 24,
             vertical: isSmall ? 16 : 20,
           ),
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            gradient: const LinearGradient(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [
-                Color(0x8C1A2530),
-                Color(0x66111A23),
+                Color(0x141A2530),
+                Color(0x08111A23),
               ],
             ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.14),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.35),
-                blurRadius: 40,
-                offset: const Offset(0, 20),
-              ),
-            ],
           ),
           child: Form(
             key: formKey,
