@@ -2214,14 +2214,20 @@ select.field__input {
   inset: 0;
 }
 
+/* One filter pass for the whole tile layer instead of a per-tile filter,
+   which would force the compositor to work on every image during a drag. */
+.tilemap__tiles {
+  position: absolute;
+  inset: 0;
+  filter: saturate(0.35) contrast(0.97) brightness(1.02);
+}
+
 .tilemap__tile {
   position: absolute;
   width: 256px;
   height: 256px;
   user-select: none;
   pointer-events: none;
-  /* Warm, low-saturation treatment so OSM tiles sit inside the paper palette */
-  filter: saturate(0.35) contrast(0.97) brightness(1.02);
 }
 
 .tilemap__ring {

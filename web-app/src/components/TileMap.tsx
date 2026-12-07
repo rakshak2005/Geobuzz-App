@@ -196,17 +196,19 @@ export function TileMap({
       onPointerLeave={endDrag}
     >
       <div className="tilemap__canvas">
-        {viewport.tiles.map((tile) => (
-          <img
-            key={tile.key}
-            className="tilemap__tile"
-            src={tile.src}
-            alt=""
-            draggable={false}
-            decoding="async"
-            style={{ left: tile.left, top: tile.top }}
-          />
-        ))}
+        <div className="tilemap__tiles">
+          {viewport.tiles.map((tile) => (
+            <img
+              key={tile.key}
+              className="tilemap__tile"
+              src={tile.src}
+              alt=""
+              draggable={false}
+              decoding="async"
+              style={{ left: tile.left, top: tile.top }}
+            />
+          ))}
+        </div>
 
         {markers.map((marker) => {
           const point = project(marker.lat, marker.lng, zoom);
