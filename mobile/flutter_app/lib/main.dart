@@ -41,7 +41,10 @@ class GeoBuzzApp extends StatelessWidget {
         theme: AppTheme.lightTheme,
         darkTheme: AppTheme.lightTheme,
         themeMode: ThemeMode.light, // Default to clean present light theme
-        home: const HeroOnboardingScreen(),
+        // [PREMIUM] Restore the saved session before onboarding. Previously the
+        // app jumped straight to the hero screen, so a "remember me" session
+        // looked expired until the visitor signed in again.
+        home: const SplashScreen(),
       ),
     );
   }
