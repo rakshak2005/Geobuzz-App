@@ -34,6 +34,34 @@ export const API_BASE_URL = resolveBaseUrl();
 
 const TOKEN_KEY = 'geobuzz.token';
 const SESSION_TOKEN_KEY = 'geobuzz.session_token';
+const USER_KEY = 'geobuzz.user';
+
+// Cached profile so a page reload paints the workspace immediately instead of
+// waiting on /auth/me. It is validated in the background and dropped on 401/403.
+export const userStore = {
+  get: (): User | null => {
+    try {
+      const raw = localStorage.getItem(USER_KEY);
+      return raw ? (JSON.parse(raw) as User) : null;
+    } catch {
+      return null;
+    }
+  },
+  set: (user: User) => {
+    try {
+      localStorage.setItem(USER_KEY, JSON.stringify(user));
+    } catch {
+      /* storage may be blocked in private mode */
+    }
+  },
+  clear: () => {
+    try {
+      localStorage.removeItem(USER_KEY);
+    } catch {
+      /* ignore */
+    }
+  },
+};
 
 // Two scopes: localStorage for "keep me signed in", sessionStorage for
 // this-tab-only sessions. Both are read by the request helper.
@@ -65,6 +93,7 @@ export const tokenStore = {
     try {
       localStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(SESSION_TOKEN_KEY);
+      userStore.clear();
     } catch {
       /* ignore */
     }

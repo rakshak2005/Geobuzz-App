@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, friendlyError, tokenStore } from './api';
+import { api, friendlyError, tokenStore, userStore } from './api';
 import { googleErrorMessage, signInWithGoogle } from './firebase';
 import type { User } from './types';
 
@@ -32,8 +32,13 @@ interface AuthState {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [booting, setBooting] = useState(true);
+  // [PERF] If we already have a token and a cached profile, paint the workspace
+  // right away. The backend check runs in the background and only signs the
+  // visitor out when the token is explicitly rejected.
+  const [user, setUser] = useState<User | null>(() => userStore.get());
+  const [booting, setBooting] = useState(
+    () => !userStore.get() || !tokenStore.get(),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -58,12 +63,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((response) => {
         if (!mounted.current) return;
         setUser(response.data);
+        userStore.set(response.data);
       })
       .catch((err) => {
         if (err && typeof err === 'object' && 'status' in err) {
           const status = Number((err as { status: unknown }).status);
-          if (status === 401 || status === 403) tokenStore.clear();
+          if (status === 401 || status === 403) {
+            tokenStore.clear();
+            if (mounted.current) setUser(null);
+          }
         }
+        // Offline / timeout / 5xx keep the cached session.
       })
       .finally(() => {
         if (mounted.current) setBooting(false);
@@ -72,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const persist = useCallback((token: string, nextUser: User, remember: boolean) => {
     tokenStore.set(token, remember);
+    userStore.set(nextUser);
     setUser(nextUser);
   }, []);
 
