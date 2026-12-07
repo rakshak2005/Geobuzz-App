@@ -19,7 +19,7 @@ interface WorkspaceState {
   refresh: () => Promise<void>;
   saveRule: (draft: RuleDraft, id?: string) => Promise<boolean>;
   toggleRule: (rule: Rule) => Promise<void>;
-  deleteRule: (id: string) => Promise<boolean>;
+  deleteRule: (rule: Rule) => Promise<boolean>;
   testRule: (rule: Rule) => Promise<void>;
   clearHistory: () => Promise<boolean>;
   dismissError: () => void;
@@ -104,12 +104,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const deleteRule = useCallback(async (id: string) => {
+  const deleteRule = useCallback(async (rule: Rule) => {
+    // Optimistic: drop the card immediately, restore it if the API rejects.
+    setRules((current) => current.filter((item) => item.id !== rule.id));
     try {
-      await api.deleteRule(id);
-      setRules((current) => current.filter((rule) => rule.id !== id));
+      await api.deleteRule(rule.id);
       return true;
     } catch (err) {
+      setRules((current) =>
+        current.some((item) => item.id === rule.id)
+          ? current
+          : [rule, ...current],
+      );
       setError(friendlyError(err));
       return false;
     }

@@ -232,7 +232,7 @@ export function Automations({
               variant="danger"
               onClick={async () => {
                 if (!pendingDelete) return;
-                const ok = await deleteRule(pendingDelete.id);
+                const ok = await deleteRule(pendingDelete);
                 if (ok) setPendingDelete(null);
               }}
             >
