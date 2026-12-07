@@ -143,12 +143,9 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   }
 
   Widget _buildSidebar() {
-    final authProvider = context.watch<AuthProvider>();
-    final ruleProvider = context.watch<RuleProvider>();
-    final name = authProvider.userName?.trim().isNotEmpty == true
-        ? authProvider.userName!.trim()
-        : 'GeoBuzz member';
-
+    // [PREMIUM] No context.watch here. The shell is built once; the engine card
+    // and the account footer subscribe on their own, so toggling a rule or
+    // updating the profile no longer rebuilds the whole workspace.
     return Container(
       width: 258,
       color: PremiumColors.darkPanel,
@@ -167,6 +164,9 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                       'assets/images/logo.png',
                       width: 38,
                       height: 38,
+                      // [PREMIUM] Decode the logo at display size instead of the
+                      // full source resolution — cheaper first paint and memory.
+                      cacheWidth: 120,
                       fit: BoxFit.contain,
                       errorBuilder: (_, __, ___) => Container(
                         width: 38,
@@ -257,53 +257,61 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             const SizedBox(height: 4),
             _sidebarNav(4, 'Settings', Icons.tune_rounded),
             const Spacer(),
-            _sidebarEngineCard(ruleProvider.activeCount),
+            _sidebarEngineCard(),
             const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
-              child: Row(
-                children: [
-                  _initialsAvatar(name, size: 38, dark: true),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: PremiumColors.cream,
-                          ),
+            Consumer<AuthProvider>(
+              builder: (context, authProvider, _) {
+                final name = authProvider.userName?.trim().isNotEmpty == true
+                    ? authProvider.userName!.trim()
+                    : 'GeoBuzz member';
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
+                  child: Row(
+                    children: [
+                      _initialsAvatar(name, size: 38, dark: true),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: PremiumColors.cream,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              authProvider.userEmail ?? 'On-device geofencing',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: PremiumColors.creamMuted
+                                    .withValues(alpha: 0.8),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 1),
-                        Text(
-                          authProvider.userEmail ?? 'On-device geofencing',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: PremiumColors.creamMuted.withValues(alpha: 0.8),
-                          ),
+                      ),
+                      IconButton(
+                        tooltip: 'Sign out',
+                        onPressed: _logout,
+                        icon: const Icon(
+                          Icons.logout_rounded,
+                          size: 18,
+                          color: PremiumColors.creamMuted,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    tooltip: 'Sign out',
-                    onPressed: _logout,
-                    icon: const Icon(
-                      Icons.logout_rounded,
-                      size: 18,
-                      color: PremiumColors.creamMuted,
-                    ),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ],
         ),
@@ -364,70 +372,79 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     );
   }
 
-  Widget _sidebarEngineCard(int activeCount) {
+  Widget _sidebarEngineCard() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: ValueListenableBuilder<bool>(
-        valueListenable: LocationService.instance.isTracking,
-        builder: (context, isTracking, _) {
-          return Container(
-            padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
-            decoration: BoxDecoration(
-              color: PremiumColors.darkPanelAlt,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.07),
-              ),
-            ),
-            child: Row(
-              children: [
-                _pulseDot(
-                  isTracking ? const Color(0xFF8FC7A8) : PremiumColors.creamMuted,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        isTracking ? 'Engine live' : 'Engine paused',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: PremiumColors.cream,
-                        ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        '$activeCount automations · on-device',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          color: PremiumColors.creamMuted.withValues(alpha: 0.8),
-                        ),
-                      ),
-                    ],
+      child: Consumer<RuleProvider>(
+        builder: (context, ruleProvider, _) {
+          final activeCount = ruleProvider.activeCount;
+          return ValueListenableBuilder<bool>(
+            valueListenable: LocationService.instance.isTracking,
+            builder: (context, isTracking, _) {
+              return Container(
+                padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
+                decoration: BoxDecoration(
+                  color: PremiumColors.darkPanelAlt,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.07),
                   ),
                 ),
-                SizedBox(
-                  height: 26,
-                  width: 42,
-                  child: FittedBox(
-                    fit: BoxFit.contain,
-                    child: Switch(
-                      value: isTracking,
-                      activeTrackColor: const Color(0xFF8FC7A8),
-                      activeThumbColor: PremiumColors.darkPanel,
-                      inactiveThumbColor: PremiumColors.creamMuted,
-                      inactiveTrackColor: Colors.white.withValues(alpha: 0.12),
-                      trackOutlineColor:
-                          WidgetStateProperty.all(Colors.transparent),
-                      onChanged: _setTracking,
+                child: Row(
+                  children: [
+                    _pulseDot(
+                      isTracking
+                          ? const Color(0xFF8FC7A8)
+                          : PremiumColors.creamMuted,
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            isTracking ? 'Engine live' : 'Engine paused',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: PremiumColors.cream,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            '$activeCount automations · on-device',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              color: PremiumColors.creamMuted
+                                  .withValues(alpha: 0.8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      height: 26,
+                      width: 42,
+                      child: FittedBox(
+                        fit: BoxFit.contain,
+                        child: Switch(
+                          value: isTracking,
+                          activeTrackColor: const Color(0xFF8FC7A8),
+                          activeThumbColor: PremiumColors.darkPanel,
+                          inactiveThumbColor: PremiumColors.creamMuted,
+                          inactiveTrackColor:
+                              Colors.white.withValues(alpha: 0.12),
+                          trackOutlineColor:
+                              WidgetStateProperty.all(Colors.transparent),
+                          onChanged: _setTracking,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           );
         },
       ),
@@ -603,9 +620,8 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   // MOBILE SHELL
   // ==========================================================================
   Widget _buildMobileLayout() {
-    final authProvider = context.watch<AuthProvider>();
-    final name = authProvider.userName ?? 'GeoBuzz';
-
+    // [PREMIUM] The account menu subscribes to AuthProvider on its own instead
+    // of rebuilding the entire mobile shell.
     return Scaffold(
       backgroundColor: PremiumColors.paper,
       appBar: AppBar(
@@ -622,6 +638,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                 'assets/images/logo.png',
                 width: 30,
                 height: 30,
+                cacheWidth: 96,
                 fit: BoxFit.contain,
                 errorBuilder: (_, __, ___) => const Icon(
                   Icons.location_on_rounded,
@@ -664,43 +681,48 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             onPressed: _openCommandPalette,
             icon: const Icon(Icons.search_rounded, size: 21),
           ),
-          PopupMenuButton<String>(
-            tooltip: 'Account',
-            onSelected: (value) {
-              if (value == 'settings') {
-                setState(() => _selectedIndex = 4);
-              } else if (value == 'logout') {
-                _logout();
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                enabled: false,
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: PremiumType.body(
-                    12.5,
-                    weight: FontWeight.w700,
-                    color: PremiumColors.ink,
+          Consumer<AuthProvider>(
+            builder: (context, authProvider, _) {
+              final name = authProvider.userName ?? 'GeoBuzz';
+              return PopupMenuButton<String>(
+                tooltip: 'Account',
+                onSelected: (value) {
+                  if (value == 'settings') {
+                    setState(() => _selectedIndex = 4);
+                  } else if (value == 'logout') {
+                    _logout();
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    enabled: false,
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PremiumType.body(
+                        12.5,
+                        weight: FontWeight.w700,
+                        color: PremiumColors.ink,
+                      ),
+                    ),
                   ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'settings',
+                    child: Text('Settings'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'logout',
+                    child: Text('Sign out'),
+                  ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 14, left: 4),
+                  child: _initialsAvatar(name, size: 32),
                 ),
-              ),
-              const PopupMenuDivider(),
-              const PopupMenuItem(
-                value: 'settings',
-                child: Text('Settings'),
-              ),
-              const PopupMenuItem(
-                value: 'logout',
-                child: Text('Sign out'),
-              ),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.only(right: 14, left: 4),
-              child: _initialsAvatar(name, size: 32),
-            ),
+              );
+            },
           ),
         ],
       ),
@@ -769,18 +791,25 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   // BODY ROUTER
   // ==========================================================================
   Widget _buildBody({required bool isDesktop}) {
-    switch (_selectedIndex) {
-      case 1:
-        return _buildAutomationsView(isDesktop);
-      case 2:
-        return _buildMapView(isDesktop);
-      case 3:
-        return _buildActivityView(isDesktop);
-      case 4:
-        return _buildSettingsView(isDesktop);
-      default:
-        return _buildOverview(isDesktop);
-    }
+    // [PREMIUM] Provider subscriptions live inside this Builder, so only the
+    // page body rebuilds when rules/history change — never the shell chrome
+    // (sidebar, top bar, alarm banner).
+    return Builder(
+      builder: (context) {
+        switch (_selectedIndex) {
+          case 1:
+            return _buildAutomationsView(context, isDesktop);
+          case 2:
+            return _buildMapView(context, isDesktop);
+          case 3:
+            return _buildActivityView(context, isDesktop);
+          case 4:
+            return _buildSettingsView(context, isDesktop);
+          default:
+            return _buildOverview(context, isDesktop);
+        }
+      },
+    );
   }
 
   Widget _scrollContent({
@@ -856,7 +885,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   // ==========================================================================
   // OVERVIEW
   // ==========================================================================
-  Widget _buildOverview(bool isDesktop) {
+  Widget _buildOverview(BuildContext context, bool isDesktop) {
     final ruleProvider = context.watch<RuleProvider>();
     final historyProvider = context.watch<HistoryProvider>();
     final auth = context.watch<AuthProvider>();
@@ -1876,7 +1905,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   // ==========================================================================
   // AUTOMATIONS
   // ==========================================================================
-  Widget _buildAutomationsView(bool isDesktop) {
+  Widget _buildAutomationsView(BuildContext context, bool isDesktop) {
     final ruleProvider = context.watch<RuleProvider>();
     final rules = ruleProvider.rules.where((rule) {
       final query = _automationQuery.trim().toLowerCase();
@@ -2403,7 +2432,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   // ==========================================================================
   // MAP
   // ==========================================================================
-  Widget _buildMapView(bool isDesktop) {
+  Widget _buildMapView(BuildContext context, bool isDesktop) {
     final rules = context.watch<RuleProvider>().rules;
     final listPanel = PremiumPanel(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
@@ -2536,7 +2565,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   // ==========================================================================
   // ACTIVITY
   // ==========================================================================
-  Widget _buildActivityView(bool isDesktop) {
+  Widget _buildActivityView(BuildContext context, bool isDesktop) {
     final provider = context.watch<HistoryProvider>();
     final history = provider.history;
     final groups = <String, List<HistoryItem>>{};
@@ -2788,7 +2817,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   // ==========================================================================
   // SETTINGS
   // ==========================================================================
-  Widget _buildSettingsView(bool isDesktop) {
+  Widget _buildSettingsView(BuildContext context, bool isDesktop) {
     final auth = context.watch<AuthProvider>();
     final name = auth.userName ?? 'GeoBuzz member';
     final email = auth.userEmail ?? '—';
@@ -3279,30 +3308,60 @@ class _PremiumMap extends StatefulWidget {
 
 class _PremiumMapState extends State<_PremiumMap> {
   final MapController _mapController = MapController();
+  Position? _position;
+  DateTime _lastPositionAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void initState() {
+    super.initState();
+    _position = LocationService.instance.currentPosition.value;
+    // [PREMIUM] Listen directly instead of rebuilding the whole FlutterMap on
+    // every GPS tick. Small movements (<5 m) are ignored, and updates are
+    // capped to roughly one per second.
+    LocationService.instance.currentPosition.addListener(_onPosition);
+  }
+
+  void _onPosition() {
+    final next = LocationService.instance.currentPosition.value;
+    if (next == null) return;
+
+    final now = DateTime.now();
+    final previous = _position;
+    final movedEnough = previous == null ||
+        (next.latitude - previous.latitude).abs() > 0.00005 ||
+        (next.longitude - previous.longitude).abs() > 0.00005;
+    final waitedEnough =
+        now.difference(_lastPositionAt) > const Duration(milliseconds: 900);
+
+    if (previous == null || (movedEnough && waitedEnough)) {
+      _lastPositionAt = now;
+      if (mounted) setState(() => _position = next);
+    }
+  }
 
   @override
   void dispose() {
+    LocationService.instance.currentPosition.removeListener(_onPosition);
     _mapController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Position?>(
-      valueListenable: LocationService.instance.currentPosition,
-      builder: (context, position, _) {
-        final userLocation = position != null
-            ? LatLng(position.latitude, position.longitude)
-            : const LatLng(12.9716, 77.5946);
-        final activeRules = widget.rules.where((rule) => rule.isActive).toList();
-        final center = activeRules.isNotEmpty
-            ? LatLng(
-                activeRules.first.location.latitude,
-                activeRules.first.location.longitude,
-              )
-            : userLocation;
+    final position = _position;
+    final userLocation = position != null
+        ? LatLng(position.latitude, position.longitude)
+        : const LatLng(12.9716, 77.5946);
+    final activeRules = widget.rules.where((rule) => rule.isActive).toList();
+    final center = activeRules.isNotEmpty
+        ? LatLng(
+            activeRules.first.location.latitude,
+            activeRules.first.location.longitude,
+          )
+        : userLocation;
 
-        return SizedBox(
+    return RepaintBoundary(
+      child: SizedBox(
           height: widget.height,
           child: Stack(
             children: [
@@ -3542,9 +3601,8 @@ class _PremiumMapState extends State<_PremiumMap> {
               ),
             ],
           ),
-        );
-      },
-    );
+        ),
+      );
   }
 
   // [PREMIUM] Local copy of the pulse dot so the map can use it too.
@@ -3619,18 +3677,22 @@ class _RadarGraphicState extends State<_RadarGraphic>
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.of(context).disableAnimations;
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        return CustomPaint(
-          painter: _RadarPainter(
-            progress: reduceMotion ? 0.2 : _controller.value,
-            count: widget.count,
-            dark: widget.dark,
-          ),
-          child: const SizedBox.expand(),
-        );
-      },
+    // [PREMIUM] The radar repaints every frame; keeping it on its own layer
+    // prevents the surrounding dashboard from repainting with it.
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          return CustomPaint(
+            painter: _RadarPainter(
+              progress: reduceMotion ? 0.2 : _controller.value,
+              count: widget.count,
+              dark: widget.dark,
+            ),
+            child: const SizedBox.expand(),
+          );
+        },
+      ),
     );
   }
 }
@@ -3682,26 +3744,21 @@ class _RadarPainter extends CustomPainter {
 
     // Sweep
     final sweepAngle = progress * math.pi * 2;
+    final sweepRect = Rect.fromCircle(center: center, radius: maxRadius);
+    // [PREMIUM] Plain arc strokes instead of a per-frame SweepGradient shader:
+    // same look, far less work for the raster thread.
     final sweepPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6
-      ..shader = SweepGradient(
-        startAngle: 0,
-        endAngle: math.pi * 2,
-        colors: [
-          accent.withValues(alpha: 0.0),
-          accent.withValues(alpha: 0.55),
-        ],
-      ).createShader(
-        Rect.fromCircle(center: center, radius: maxRadius),
-      );
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: maxRadius),
-      sweepAngle - 0.9,
-      0.9,
-      false,
-      sweepPaint,
-    );
+      ..color = accent.withValues(alpha: 0.55);
+    canvas.drawArc(sweepRect, sweepAngle - 0.9, 0.9, false, sweepPaint);
+
+    final tailPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.4
+      ..strokeCap = StrokeCap.round
+      ..color = accent.withValues(alpha: 0.12);
+    canvas.drawArc(sweepRect, sweepAngle - 1.5, 0.5, false, tailPaint);
 
     // Blips
     final blipCount = count.clamp(0, 6);

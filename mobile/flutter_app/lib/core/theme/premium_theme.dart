@@ -112,29 +112,34 @@ class PremiumPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: margin,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color ?? (dark ? PremiumColors.darkPanel : PremiumColors.card),
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(
-          color: borderColor ??
-              (dark
-                  ? Colors.white.withValues(alpha: 0.09)
-                  : PremiumColors.line),
+    // [PREMIUM] RepaintBoundary keeps each panel's shadow/border on its own
+    // layer, so scrolling and live map updates no longer repaint the whole page.
+    return RepaintBoundary(
+      child: Container(
+        margin: margin,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: color ?? (dark ? PremiumColors.darkPanel : PremiumColors.card),
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(
+            color: borderColor ??
+                (dark
+                    ? Colors.white.withValues(alpha: 0.09)
+                    : PremiumColors.line),
+          ),
+          boxShadow: shadow
+              ? [
+                  BoxShadow(
+                    color:
+                        PremiumColors.ink.withValues(alpha: dark ? 0.16 : 0.03),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
+                  ),
+                ]
+              : null,
         ),
-        boxShadow: shadow
-            ? [
-                BoxShadow(
-                  color: PremiumColors.ink.withValues(alpha: dark ? 0.16 : 0.035),
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                ),
-              ]
-            : null,
+        child: child,
       ),
-      child: child,
     );
   }
 }
