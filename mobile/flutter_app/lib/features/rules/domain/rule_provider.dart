@@ -130,9 +130,17 @@ class RuleProvider extends ChangeNotifier {
   }
 
   Future<bool> toggleRule(String id, bool isActive) async {
+    // [PERF] Flip the switch in memory first so the UI responds instantly even
+    // on a slow connection. Persistence and cloud sync happen afterwards.
+    _rules = _rules
+        .map((rule) => rule.id == id ? rule.copyWith(isActive: isActive) : rule)
+        .toList();
+    notifyListeners();
+
     try {
       // 1. Toggle locally
       await _db.toggleRuleStatus(id, isActive);
+      await _engine.reloadRules();
 
       // 2. Sync with Neon PostgreSQL
       final token = await _getToken();
@@ -147,9 +155,13 @@ class RuleProvider extends ChangeNotifier {
         }
       }
 
-      await loadRules();
       return true;
     } catch (e) {
+      // Revert the optimistic change if local persistence failed.
+      _rules = _rules
+          .map((rule) =>
+              rule.id == id ? rule.copyWith(isActive: !isActive) : rule)
+          .toList();
       _error = 'Failed to update status: $e';
       notifyListeners();
       return false;
@@ -157,9 +169,15 @@ class RuleProvider extends ChangeNotifier {
   }
 
   Future<bool> deleteRule(String id) async {
+    // [PERF] Remove the card immediately; persistence and cloud delete follow.
+    final previous = _rules;
+    _rules = _rules.where((rule) => rule.id != id).toList();
+    notifyListeners();
+
     try {
       // 1. Delete locally
       await _db.deleteRule(id);
+      await _engine.reloadRules();
 
       // 2. Delete on cloud Neon PostgreSQL
       final token = await _getToken();
@@ -174,9 +192,10 @@ class RuleProvider extends ChangeNotifier {
         }
       }
 
-      await loadRules();
       return true;
     } catch (e) {
+      // Restore the list if local deletion failed.
+      _rules = previous;
       _error = 'Failed to delete automation: $e';
       notifyListeners();
       return false;
