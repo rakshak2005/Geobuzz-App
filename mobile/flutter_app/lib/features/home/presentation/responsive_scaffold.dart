@@ -3318,10 +3318,23 @@ class _PremiumMapState extends State<_PremiumMap> {
                   ),
                 ),
                 children: [
+                  // [PREMIUM] OpenStreetMap tiles are free and keyless. CARTO's
+                  // basemaps now render an "API KEY REQUIRED" watermark without
+                  // an account, which is what broke the live map. A light
+                  // desaturation keeps the editorial paper palette.
                   TileLayer(
-                    urlTemplate:
-                        'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                     userAgentPackageName: 'com.geobuzz.geobuzz',
+                    maxNativeZoom: 19,
+                    tileBuilder: (context, tileWidget, tile) => ColorFiltered(
+                      colorFilter: const ColorFilter.matrix(<double>[
+                        0.4885, 0.4648, 0.0468, 0, 0,
+                        0.1385, 0.8148, 0.0468, 0, 0,
+                        0.1385, 0.4648, 0.3968, 0, 0,
+                        0, 0, 0, 1, 0,
+                      ]),
+                      child: tileWidget,
+                    ),
                   ),
                   CircleLayer(
                     circles: [
@@ -3499,7 +3512,7 @@ class _PremiumMapState extends State<_PremiumMap> {
                 bottom: 10,
                 left: 12,
                 child: Text(
-                  '© OpenStreetMap · © CARTO',
+                  '© OpenStreetMap contributors',
                   style: PremiumType.body(
                     8.5,
                     color: PremiumColors.muted,

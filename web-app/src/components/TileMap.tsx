@@ -107,7 +107,7 @@ export function TileMap({
         const wrappedX = ((x % tileCount) + tileCount) % tileCount;
         tiles.push({
           key: `${view.zoom}-${x}-${y}`,
-          src: `https://a.basemaps.cartocdn.com/light_all/${view.zoom}/${wrappedX}/${y}.png`,
+          src: `https://tile.openstreetmap.org/${view.zoom}/${wrappedX}/${y}.png`,
           left: Math.round(x * TILE_SIZE - topLeft.x),
           top: Math.round(y * TILE_SIZE - topLeft.y),
         });
@@ -238,7 +238,7 @@ export function TileMap({
         </div>
       ) : null}
 
-      <div className="tilemap__attribution">© OpenStreetMap · © CARTO</div>
+      <div className="tilemap__attribution">© OpenStreetMap contributors</div>
       <div className="tilemap__badge">
         {markers.filter((marker) => marker.radius).length} active place
         {markers.filter((marker) => marker.radius).length === 1 ? '' : 's'}

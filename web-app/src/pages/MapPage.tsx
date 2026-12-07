@@ -155,7 +155,7 @@ export function MapPage({ onNew }: { onNew: () => void }) {
       </div>
 
       <p className="footnote">
-        Tiles © OpenStreetMap contributors, © CARTO. Geofences are evaluated by
+        Tiles © OpenStreetMap contributors. Geofences are evaluated by
         the mobile app; this map is a faithful preview of the same data.
       </p>
     </div>

@@ -32,5 +32,6 @@ src/
   pages/      Landing, Auth, Overview, Automations, Map, Activity, Settings
 ```
 
-The map is a small Web-Mercator tile renderer built on OpenStreetMap/CARTO
-tiles, so there is no Leaflet/Google Maps dependency to keep in sync.
+The map is a small Web-Mercator tile renderer built on OpenStreetMap raster
+tiles (no API key required), so there is no Leaflet/Google Maps dependency to
+keep in sync.

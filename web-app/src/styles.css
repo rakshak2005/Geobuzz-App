@@ -2216,6 +2216,8 @@ select.field__input {
   height: 256px;
   user-select: none;
   pointer-events: none;
+  /* Warm, low-saturation treatment so OSM tiles sit inside the paper palette */
+  filter: saturate(0.35) contrast(0.97) brightness(1.02);
 }
 
 .tilemap__ring {
