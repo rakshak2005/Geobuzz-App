@@ -12,7 +12,7 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping Render health endpoint
+      - name: Ping health endpoint through the Vercel proxy
         run: |
           curl --fail --silent --show-error --max-time 60 \
-            https://geobuzz-backend.onrender.com/api/health
+            https://geobuzz-app.vercel.app/api/health
