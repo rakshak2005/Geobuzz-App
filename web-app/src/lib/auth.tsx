@@ -9,7 +9,13 @@ import {
   type ReactNode,
 } from 'react';
 import { api, friendlyError, tokenStore, userStore } from './api';
-import { googleErrorMessage, signInWithGoogle } from './firebase';
+import {
+  completeGoogleRedirect,
+  GOOGLE_REDIRECT_PENDING_KEY,
+  GOOGLE_REDIRECT_REMEMBER_KEY,
+  googleErrorMessage,
+  signInWithGoogle,
+} from './firebase';
 import type { User } from './types';
 
 interface AuthState {
@@ -31,17 +37,47 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function clearGoogleRedirectMarkers() {
+  try {
+    localStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+    localStorage.removeItem(GOOGLE_REDIRECT_REMEMBER_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   // [PERF] If we already have a token and a cached profile, paint the workspace
   // right away. The backend check runs in the background and only signs the
   // visitor out when the token is explicitly rejected.
   const [user, setUser] = useState<User | null>(() => userStore.get());
   const [booting, setBooting] = useState(
-    () => !userStore.get() || !tokenStore.get(),
+    () =>
+      readStorage(GOOGLE_REDIRECT_PENDING_KEY) === 'pending' ||
+      !userStore.get() ||
+      !tokenStore.get(),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
+  const restoreStarted = useRef(false);
+
+  const persist = useCallback(
+    (token: string, nextUser: User, remember: boolean) => {
+      tokenStore.set(token, remember);
+      userStore.set(nextUser);
+      setUser(nextUser);
+    },
+    [],
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -52,9 +88,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Restore a saved session and validate it with the backend. An expired token
-  // is dropped here instead of breaking every later request.
+  // Complete a Google redirect sign-in or restore + validate a saved session.
   useEffect(() => {
+    if (restoreStarted.current) return;
+    restoreStarted.current = true;
+
+    const pendingGoogle = readStorage(GOOGLE_REDIRECT_PENDING_KEY) === 'pending';
+    if (pendingGoogle) {
+      const remember = readStorage(GOOGLE_REDIRECT_REMEMBER_KEY) !== '0';
+      clearGoogleRedirectMarkers();
+      void (async () => {
+        try {
+          const identity = await completeGoogleRedirect();
+          if (identity) {
+            const result = await api.google(identity.idToken, {
+              email: identity.email,
+              name: identity.name,
+              googleId: identity.uid,
+            });
+            if (mounted.current) persist(result.token, result.user, remember);
+          }
+        } catch (err) {
+          if (mounted.current) setError(googleErrorMessage(err));
+        } finally {
+          if (mounted.current) setBooting(false);
+        }
+      })();
+      return;
+    }
+
     const token = tokenStore.get();
     if (!token) {
       setBooting(false);
@@ -80,13 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => {
         if (mounted.current) setBooting(false);
       });
-  }, []);
-
-  const persist = useCallback((token: string, nextUser: User, remember: boolean) => {
-    tokenStore.set(token, remember);
-    userStore.set(nextUser);
-    setUser(nextUser);
-  }, []);
+  }, [persist]);
 
   const login = useCallback(
     async (email: string, password: string, remember: boolean) => {
@@ -124,29 +180,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
-  const loginWithGoogle = useCallback(
-    async (remember: boolean) => {
-      setBusy(true);
-      setError(null);
-      try {
-        const identity = await signInWithGoogle();
-        const result = await api.google(identity.idToken, {
-          email: identity.email,
-          name: identity.name,
-          googleId: identity.uid,
-        });
-        persist(result.token, result.user, remember);
-        return true;
-      } catch (err) {
-        const message = googleErrorMessage(err);
-        if (mounted.current) setError(message);
-        return false;
-      } finally {
-        if (mounted.current) setBusy(false);
+  const loginWithGoogle = useCallback(async (remember: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      // Navigates the browser to Google; the pending marker is completed when
+      // Google redirects back to this page.
+      await signInWithGoogle(remember);
+      return true;
+    } catch (err) {
+      clearGoogleRedirectMarkers();
+      if (mounted.current) {
+        setError(googleErrorMessage(err));
+        setBusy(false);
       }
-    },
-    [persist],
-  );
+      return false;
+    }
+  }, []);
 
   const logout = useCallback(() => {
     tokenStore.clear();

@@ -9,6 +9,10 @@ export default defineConfig({
   server: {
     port: 5173,
     open: false,
+    headers: {
+      // Keep the opener relationship for Google sign-in windows.
+      'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+    },
   },
   build: {
     outDir: 'dist',
