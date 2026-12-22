@@ -50,10 +50,7 @@ const googleClient = new OAuth2Client();
 let firebaseCerts = null;
 let firebaseCertsExpireAt = 0;
 
-async function getFirebaseCerts(forceRefresh = false) {
-  if (!forceRefresh && firebaseCerts && Date.now() < firebaseCertsExpireAt) {
-    return firebaseCerts;
-  }
+async function downloadFirebaseCerts() {
   const response = await fetch(FIREBASE_CERTS_URL, {
     signal: AbortSignal.timeout(8000),
   });
@@ -65,6 +62,20 @@ async function getFirebaseCerts(forceRefresh = false) {
   const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 60 * 60 * 1000;
   firebaseCertsExpireAt = Date.now() + Math.max(60 * 1000, ttlMs);
   return firebaseCerts;
+}
+
+async function getFirebaseCerts(forceRefresh = false) {
+  if (!forceRefresh && firebaseCerts && Date.now() < firebaseCertsExpireAt) {
+    return firebaseCerts;
+  }
+  try {
+    return await downloadFirebaseCerts();
+  } catch (error) {
+    // Cold starts occasionally lose the very first outbound DNS/TLS attempt.
+    // One quick retry keeps Google sign-in from failing on a transient blip.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return downloadFirebaseCerts();
+  }
 }
 
 /**
