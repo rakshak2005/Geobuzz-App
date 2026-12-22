@@ -116,12 +116,32 @@ interface RequestOptions {
   timeoutMs?: number;
 }
 
+// Hosted backends on free tiers can take ~30-50 s to wake from sleep. A short
+// timeout aborts the login before the server is ready, and the browser reports
+// that as a misleading "blocked by CORS policy" error.
+const AUTH_TIMEOUT_MS = 45000;
+const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const {
     method = 'GET',
     body,
     auth = true,
-    timeoutMs = 15000,
+    timeoutMs = 20000,
   } = options;
 
   const headers: Record<string, string> = {
@@ -135,31 +155,41 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     if (token) headers.Authorization = `Bearer ${token}`;
   }
 
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const url = `${API_BASE_URL}${path}`;
+  const init: RequestInit = {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  };
 
   let response: Response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller.signal,
-    });
-  } catch (error) {
-    window.clearTimeout(timer);
-    if (error instanceof DOMException && error.name === 'AbortError') {
+  let attempt = 0;
+  for (;;) {
+    try {
+      response = await fetchWithTimeout(url, init, timeoutMs);
+      break;
+    } catch (error) {
+      // A cold start or edge hiccup fails before the server answers. Retry
+      // once; a timeout is not retried so the visitor is not left waiting.
+      const aborted =
+        error instanceof DOMException && error.name === 'AbortError';
+      if (!aborted && attempt === 0) {
+        attempt += 1;
+        await sleep(1200);
+        continue;
+      }
+      if (aborted) {
+        throw new ApiError(
+          'The GeoBuzz server is taking longer than usual to respond. Please try again in a moment.',
+          0,
+        );
+      }
       throw new ApiError(
-        'The server took too long to respond. Please try again.',
+        'Cannot reach the GeoBuzz server. It may be waking up — wait a few seconds and try again.',
         0,
       );
     }
-    throw new ApiError(
-      'Cannot reach the GeoBuzz server. Check your internet connection and try again.',
-      0,
-    );
   }
-  window.clearTimeout(timer);
 
   const text = await response.text();
   let payload: unknown = null;
@@ -195,10 +225,18 @@ function fallbackForStatus(status: number): string {
 // Auth
 // ---------------------------------------------------------------------------
 export const api = {
+  // Best-effort wake-up ping fired while the auth screen is visible.
+  warmUp: () =>
+    request<{ status: string }>('/health', {
+      auth: false,
+      timeoutMs: AUTH_TIMEOUT_MS,
+    }).catch(() => undefined),
+
   login: (email: string, password: string) =>
     request<AuthResponse>('/auth/login', {
       method: 'POST',
       auth: false,
+      timeoutMs: AUTH_TIMEOUT_MS,
       body: { email: email.trim().toLowerCase(), password },
     }),
 
@@ -206,6 +244,7 @@ export const api = {
     request<AuthResponse>('/auth/register', {
       method: 'POST',
       auth: false,
+      timeoutMs: AUTH_TIMEOUT_MS,
       body: { name: name.trim(), email: email.trim().toLowerCase(), password },
     }),
 
@@ -213,6 +252,7 @@ export const api = {
     request<AuthResponse>('/auth/google', {
       method: 'POST',
       auth: false,
+      timeoutMs: AUTH_TIMEOUT_MS,
       body: { idToken, ...fallback },
     }),
 

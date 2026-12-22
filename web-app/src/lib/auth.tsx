@@ -45,6 +45,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     mounted.current = true;
+    // Wake the hosted API while the visitor is on the auth screen.
+    void api.warmUp();
     return () => {
       mounted.current = false;
     };
