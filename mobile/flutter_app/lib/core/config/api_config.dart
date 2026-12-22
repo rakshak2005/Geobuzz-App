@@ -30,9 +30,16 @@ class ApiConfig {
           host == '127.0.0.1' ||
           host == '0.0.0.0' ||
           host.endsWith('.local');
-      return isLocalHost
-          ? 'http://localhost:5000/api'
-          : _productionBaseUrl;
+      if (isLocalHost) return 'http://localhost:5000/api';
+
+      // [PREMIUM] Deployed web builds talk to the API through the same origin
+      // (Vercel rewrites /api/* to the Render backend). Same-origin requests
+      // skip the browser CORS preflight entirely and are not blocked when
+      // Cloudflare challenges direct onrender.com requests from a network.
+      final origin = Uri.base.hasScheme && Uri.base.origin != 'null'
+          ? Uri.base.origin
+          : _productionBaseUrl.replaceFirst('/api', '');
+      return '$origin/api';
     }
 
     if (kReleaseMode) {
