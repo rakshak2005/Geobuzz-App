@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from 'react';
-import { Brand, Avatar, Button, StatusTag } from './ui';
+import { Avatar, Button, StatusTag } from './ui';
+import { BrandLogo } from './BrandLogo';
 import { useAuth } from '../lib/auth';
 import { useWorkspace } from '../lib/workspace';
 
 const NAV = [
-  { path: '/app', label: 'Home', icon: '⌂' },
-  { path: '/app/automations', label: 'Automations', icon: '⚡' },
-  { path: '/app/map', label: 'Map', icon: '◎' },
-  { path: '/app/activity', label: 'Activity', icon: '≡' },
-  { path: '/app/settings', label: 'Settings', icon: '⚙' },
+  { path: '/app', label: 'Home', crumb: 'Overview', icon: '⌂' },
+  { path: '/app/automations', label: 'Automations', crumb: 'Automations', icon: '⚡' },
+  { path: '/app/map', label: 'Map', crumb: 'Map', icon: '◎' },
+  { path: '/app/activity', label: 'Activity', crumb: 'Activity', icon: '≡' },
+  { path: '/app/settings', label: 'Settings', crumb: 'Settings', icon: '⚙' },
 ];
 
 export function AppShell({
@@ -63,18 +64,14 @@ export function AppShell({
     <div className="shell">
       <aside className="sidebar">
         <a className="sidebar__brand" href="#/app">
-          <span className="sidebar__mark">◈</span>
-          <span>
-            <Brand tone="light" />
-            <small>Automate by location</small>
-          </span>
+          <BrandLogo size={38} tone="interior" showTagline />
         </a>
         {nav}
         <div className="sidebar__engine">
           <span className="pulse pulse--light" />
           <div>
-            <strong>Web console</strong>
-            <small>{activeCount} active · synced</small>
+            <strong>Engine live</strong>
+            <small>{activeCount} automations · on-device</small>
           </div>
           <StatusTag tone="forest">Live</StatusTag>
         </div>
@@ -95,7 +92,7 @@ export function AppShell({
           <div className="topbar__crumbs">
             <span>Workspace</span>
             <span aria-hidden>›</span>
-            <strong>{current.label}</strong>
+            <strong>{current.crumb}</strong>
             <em>
               ·{' '}
               {new Date().toLocaleDateString(undefined, {
