@@ -100,16 +100,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void (async () => {
         try {
           const identity = await completeGoogleRedirect();
-          if (identity) {
-            const result = await api.google(identity.idToken, {
-              email: identity.email,
-              name: identity.name,
-              googleId: identity.uid,
-            });
-            if (mounted.current) persist(result.token, result.user, remember);
+          if (!identity) {
+            throw new Error(
+              'Google sign-in was cancelled or did not complete. Please try again.',
+            );
           }
+          if (!identity.email) {
+            throw new Error(
+              'This Google account did not share an email address. Please try another account.',
+            );
+          }
+          const result = await api.google(identity.idToken, {
+            email: identity.email,
+            name: identity.name,
+            googleId: identity.uid,
+          });
+          if (mounted.current) persist(result.token, result.user, remember);
         } catch (err) {
-          if (mounted.current) setError(googleErrorMessage(err));
+          console.error('Google sign-in failed:', err);
+          if (mounted.current) {
+            setError(googleErrorMessage(err));
+            // Make sure the visitor sees the reason instead of a bare landing
+            // page if the provider dropped our hash while redirecting.
+            const hash = window.location.hash;
+            if (!hash.startsWith('#/signin') && !hash.startsWith('#/signup')) {
+              window.location.hash = '#/signin';
+            }
+          }
         } finally {
           if (mounted.current) setBooting(false);
         }
@@ -204,6 +221,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
   }, []);
 
+  // Stable identity: AuthPage resets messages on mode switches, so a fresh
+  // function here would make that effect re-run and wipe live errors.
+  const clearError = useCallback(() => setError(null), []);
+
   const value = useMemo<AuthState>(
     () => ({
       user,
@@ -214,9 +235,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       loginWithGoogle,
       logout,
-      clearError: () => setError(null),
+      clearError,
     }),
-    [user, booting, busy, error, login, register, loginWithGoogle, logout],
+    [
+      user,
+      booting,
+      busy,
+      error,
+      login,
+      register,
+      loginWithGoogle,
+      logout,
+      clearError,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

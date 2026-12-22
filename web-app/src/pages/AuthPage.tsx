@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '../components/ui';
 import { ArrowIcon, BrandLogo } from '../components/BrandLogo';
 import { HeroBackground } from '../components/HeroBackground';
@@ -40,7 +40,12 @@ export function AuthPage({
   const isLogin = mode === 'signin';
   const message = localError ?? error;
 
+  // Only reset on an actual mode switch — never on mount, otherwise an error
+  // surfaced by a Google redirect sign-in is wiped before the visitor sees it.
+  const lastMode = useRef(mode);
   useEffect(() => {
+    if (lastMode.current === mode) return;
+    lastMode.current = mode;
     clearError();
     setLocalError(null);
   }, [mode, clearError]);
