@@ -19,9 +19,10 @@ npm run build      # production bundle in dist/
 | `VITE_GOOGLE_AUTH` | `true` | Set to `false` to hide "Continue with Google" |
 
 Google sign-in reuses the Firebase project from the Flutter app
-(`geobuzz-66a07`). Add the deployed web domain under **Firebase Authentication →
-Settings → Authorized domains**, otherwise the popup returns
-`auth/unauthorized-domain`.
+(`geobuzz-9c0dc`). Add the deployed web domain under **Firebase Authentication →
+Settings → Authorized domains**, otherwise sign-in returns
+`auth/unauthorized-domain`. The backend must verify tokens for the same
+project (`FIREBASE_PROJECT_ID=geobuzz-9c0dc`).
 
 ## Structure
 

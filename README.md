@@ -142,7 +142,8 @@ npm run dev                # http://localhost:5173
 Build with `npm run build` (output in `web-app/dist`).
 
 ### Google sign-in notes
-- Firebase project: `geobuzz-66a07`.
+- Firebase project: `geobuzz-9c0dc` (set `FIREBASE_PROJECT_ID=geobuzz-9c0dc` on
+  the deployed backend).
 - Add every deployed web domain under **Firebase → Authentication → Settings →
   Authorized domains**, otherwise the popup returns `auth/unauthorized-domain`.
 - The backend verifies the Firebase ID token server-side; the client can no
