@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { OAuth2Client } = require('google-auth-library');
 const db = require('../config/db');
 const { protect } = require('../middleware/auth');
 
@@ -31,36 +32,101 @@ const publicUser = (user) => ({
   createdAt: user.created_at || user.createdAt,
 });
 
+// ---------------------------------------------------------------------------
+// Google / Firebase ID token verification
+//
+// Firebase web + mobile clients issue Firebase ID tokens (issuer
+// https://securetoken.google.com/<projectId>). Google's tokeninfo endpoint
+// rejects those tokens ("invalid_token"), so verification is done locally
+// against Google's published securetoken certificates, exactly like the
+// Firebase Admin SDK does.
+// ---------------------------------------------------------------------------
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'geobuzz-66a07';
+const FIREBASE_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+const googleClient = new OAuth2Client();
+let firebaseCerts = null;
+let firebaseCertsExpireAt = 0;
+
+async function getFirebaseCerts(forceRefresh = false) {
+  if (!forceRefresh && firebaseCerts && Date.now() < firebaseCertsExpireAt) {
+    return firebaseCerts;
+  }
+  const response = await fetch(FIREBASE_CERTS_URL, {
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) {
+    throw new Error('Could not fetch Google signing certificates');
+  }
+  firebaseCerts = await response.json();
+  const maxAgeMatch = (response.headers.get('cache-control') || '').match(/max-age=(\d+)/);
+  const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 60 * 60 * 1000;
+  firebaseCertsExpireAt = Date.now() + Math.max(60 * 1000, ttlMs);
+  return firebaseCerts;
+}
+
 /**
- * Verify a Google/Firebase ID token using Google's tokeninfo endpoint.
- * Returns the verified profile or throws an Error with a safe message.
+ * Verify a Firebase ID token and return the verified profile.
+ * Throws an Error with a safe message when the token is not acceptable.
  */
 async function verifyGoogleIdToken(idToken) {
-  const response = await fetch(
-    `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
-    { signal: AbortSignal.timeout(8000) }
-  );
-
-  if (!response.ok) {
-    throw new Error('Google token could not be verified');
+  if (typeof idToken !== 'string' || idToken.split('.').length !== 3) {
+    throw new Error('Malformed Google token');
   }
 
-  const profile = await response.json();
-  const emailVerified = profile.email_verified === true || profile.email_verified === 'true';
-  if (!profile.email || !emailVerified) {
-    throw new Error('Google account email is not verified');
-  }
-
-  // Optional hardening: pin the accepted OAuth client ids in production.
-  const allowedAudiences = (process.env.GOOGLE_CLIENT_IDS || '')
+  // Optional hardening: pin extra accepted audiences (e.g. legacy OAuth client
+  // ids) alongside the Firebase project id.
+  const extraAudiences = (process.env.GOOGLE_CLIENT_IDS || '')
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean);
-  if (allowedAudiences.length > 0 && !allowedAudiences.includes(profile.aud)) {
-    throw new Error('Google token audience is not allowed');
+  const audiences = [FIREBASE_PROJECT_ID, ...extraAudiences];
+
+  let ticket;
+  try {
+    ticket = await googleClient.verifySignedJwtWithCertsAsync(
+      idToken,
+      await getFirebaseCerts(),
+      audiences,
+      [FIREBASE_ISSUER]
+    );
+  } catch (error) {
+    // Google may rotate signing keys; refresh once on an unknown key id.
+    if (String(error.message || '').startsWith('No pem found')) {
+      ticket = await googleClient.verifySignedJwtWithCertsAsync(
+        idToken,
+        await getFirebaseCerts(true),
+        audiences,
+        [FIREBASE_ISSUER]
+      );
+    } else {
+      throw error;
+    }
   }
 
-  return profile;
+  const payload = ticket.getPayload();
+  const emailVerified =
+    payload.email_verified === true || payload.email_verified === 'true';
+  if (!payload.email || !emailVerified) {
+    throw new Error('Google account email is not verified');
+  }
+  if (!payload.sub) {
+    throw new Error('Google token has no subject');
+  }
+  const provider = payload.firebase && payload.firebase.sign_in_provider;
+  if (provider && provider !== 'google.com') {
+    throw new Error('Token was not issued by Google sign-in');
+  }
+
+  return {
+    email: payload.email,
+    email_verified: payload.email_verified,
+    name: payload.name,
+    sub: payload.user_id || payload.sub,
+    aud: payload.aud,
+  };
 }
 
 // @route   POST /api/auth/register
