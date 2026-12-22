@@ -119,10 +119,14 @@ class AuthProvider extends ChangeNotifier {
         // navigate. This is a fast no-op unless a redirect is actually pending.
         await _completePendingGoogleRedirect();
 
-        final prefs = await _prefs();
-        _token = prefs.getString(_tokenKey);
-        _userName = prefs.getString(_userKey);
-        _userEmail = prefs.getString(_emailKey);
+        // A redirect sign-in with "remember me" off keeps the token in memory
+        // only, so don't overwrite it with empty storage.
+        if (!_isAuthenticated) {
+          final prefs = await _prefs();
+          _token = prefs.getString(_tokenKey);
+          _userName = prefs.getString(_userKey);
+          _userEmail = prefs.getString(_emailKey);
+        }
       } else {
         _token = await _storage.read(key: _tokenKey);
         _userName = await _storage.read(key: _userKey);
