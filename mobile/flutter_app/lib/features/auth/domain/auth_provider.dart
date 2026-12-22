@@ -30,6 +30,8 @@ class AuthProvider extends ChangeNotifier {
   static const String _tokenKey = 'jwt_auth_token';
   static const String _userKey = 'auth_user_name';
   static const String _emailKey = 'auth_user_email';
+  static const String _googleRedirectKey = 'auth_google_redirect';
+  static const String _googleRememberKey = 'auth_google_remember';
 
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   late final Dio _dio;
@@ -68,13 +70,16 @@ class AuthProvider extends ChangeNotifier {
     if (_warmUpStarted) return;
     _warmUpStarted = true;
     try {
-      await _dio.get(
+      // A plain GET with no Content-Type header stays a CORS "simple request"
+      // (no preflight) when calling the API cross-origin directly.
+      final healthDio = Dio(BaseOptions(
+        baseUrl: ApiConfig.baseUrl,
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 45),
+      ));
+      await healthDio.get(
         '/health',
-        options: Options(
-          receiveTimeout: const Duration(seconds: 45),
-          sendTimeout: const Duration(seconds: 45),
-          validateStatus: (_) => true,
-        ),
+        options: Options(validateStatus: (_) => true),
       );
     } catch (_) {
       // Allow a later attempt if the first ping failed (e.g. offline).
@@ -110,6 +115,10 @@ class AuthProvider extends ChangeNotifier {
   Future<void> checkAuthStatus() async {
     try {
       if (kIsWeb) {
+        // [PREMIUM] Finish a Google redirect sign-in before deciding where to
+        // navigate. This is a fast no-op unless a redirect is actually pending.
+        await _completePendingGoogleRedirect();
+
         final prefs = await _prefs();
         _token = prefs.getString(_tokenKey);
         _userName = prefs.getString(_userKey);
@@ -391,6 +400,19 @@ class AuthProvider extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // Google Sign-In
   // ---------------------------------------------------------------------------
+
+  /// [PREMIUM] main() paints the UI before Firebase finishes initialising.
+  Future<void> _ensureFirebase() async {
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    }
+  }
+
+  /// [PREMIUM] Web uses Firebase's redirect flow instead of a popup. Popups are
+  /// blocked by browsers (especially when opened after async work) and are
+  /// fragile under cross-origin policies; a full-page redirect always works.
   Future<bool> signInWithGoogle({
     bool rememberMe = true,
     String? customEmail,
@@ -400,63 +422,81 @@ class AuthProvider extends ChangeNotifier {
     _authError = null;
     notifyListeners();
 
-    fb.UserCredential? credential;
-
     try {
-      // [PREMIUM] main() paints the UI before Firebase finishes initialising.
-      // Wait for the default app here so a fast Google tap never hits
-      // "No Firebase App '[DEFAULT]' has been created".
-      if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp(
-          options: DefaultFirebaseOptions.currentPlatform,
-        );
-      }
+      await _ensureFirebase();
 
       final googleProvider = fb.GoogleAuthProvider();
       googleProvider.addScope('email');
       googleProvider.addScope('profile');
+      googleProvider.setCustomParameters({'prompt': 'select_account'});
 
       if (kIsWeb) {
-        // [PREMIUM] Show the account chooser every time instead of silently
-        // reusing the last Google session.
-        credential = await fb.FirebaseAuth.instance.signInWithPopup(googleProvider);
-      } else {
-        credential = await fb.FirebaseAuth.instance.signInWithProvider(googleProvider);
+        final prefs = await _prefs();
+        await prefs.setString(_googleRedirectKey, 'pending');
+        await prefs.setString(_googleRememberKey, rememberMe ? '1' : '0');
+        await fb.FirebaseAuth.instance.signInWithRedirect(googleProvider);
+        // The page is navigating to Google now; keep the loading state so the
+        // button cannot be tapped twice while the browser unloads.
+        return false;
       }
-    } on fb.FirebaseAuthException catch (e) {
-      final code = e.code.toLowerCase();
-      debugPrint('Firebase Google Sign-In error: ${e.code} ${e.message}');
 
-      if (code.contains('popup-closed-by-user') || code.contains('cancelled')) {
-        // Deliberate cancellation: no scary error banner.
+      final credential =
+          await fb.FirebaseAuth.instance.signInWithProvider(googleProvider);
+      final fbUser = credential.user;
+      if (fbUser == null) {
+        _authError = 'Google sign-in did not return an account. Please try again.';
         _isLoading = false;
         notifyListeners();
         return false;
       }
 
-      _authError = _googleErrorMessage(code);
-      _isLoading = false;
-      notifyListeners();
-      return false;
+      return await _finishGoogleSignIn(
+        fbUser,
+        rememberMe: rememberMe,
+        customName: customName,
+      );
     } catch (e) {
-      debugPrint('Google Sign-In unavailable: $e');
-      _authError = kIsWeb
-          ? 'Google Sign-In is unavailable right now. Please use email and password.'
-          : 'Google Sign-In is not available in this build. Please use email and password.';
-      _isLoading = false;
-      notifyListeners();
-      return false;
+      return _handleGoogleAuthFailure(e);
     }
+  }
 
-    final fbUser = credential.user;
-    if (fbUser == null) {
-      _authError = 'Google sign-in did not return an account. Please try again.';
-      _isLoading = false;
-      notifyListeners();
-      return false;
+  /// Completes the redirect when the browser returns from Google.
+  Future<void> _completePendingGoogleRedirect() async {
+    if (!kIsWeb) return;
+    SharedPreferences prefs;
+    try {
+      prefs = await _prefs();
+    } catch (_) {
+      return;
     }
+    if (prefs.getString(_googleRedirectKey) != 'pending') return;
 
-    final email = (fbUser.email ?? customEmail ?? '').trim().toLowerCase();
+    final rememberMe = prefs.getString(_googleRememberKey) != '0';
+    try {
+      await _ensureFirebase();
+      final credential = await fb.FirebaseAuth.instance.getRedirectResult();
+      final fbUser = credential.user;
+      if (fbUser != null) {
+        _isLoading = true;
+        notifyListeners();
+        await _finishGoogleSignIn(fbUser, rememberMe: rememberMe);
+      }
+    } catch (e) {
+      _handleGoogleAuthFailure(e);
+    } finally {
+      try {
+        await prefs.remove(_googleRedirectKey);
+        await prefs.remove(_googleRememberKey);
+      } catch (_) {}
+    }
+  }
+
+  Future<bool> _finishGoogleSignIn(
+    fb.User fbUser, {
+    required bool rememberMe,
+    String? customName,
+  }) async {
+    final email = (fbUser.email ?? '').trim().toLowerCase();
     if (email.isEmpty) {
       _authError = 'This Google account does not expose an email address.';
       _isLoading = false;
@@ -465,8 +505,8 @@ class AuthProvider extends ChangeNotifier {
     }
 
     try {
-      // [PREMIUM] The backend now verifies this Firebase ID token. The client
-      // can no longer claim an arbitrary email address.
+      // [PREMIUM] The backend verifies this Firebase ID token. The client can
+      // no longer claim an arbitrary email address.
       final idToken = await fbUser.getIdToken();
 
       final response = await _postWithRetry('/auth/google', {
@@ -501,6 +541,27 @@ class AuthProvider extends ChangeNotifier {
       debugPrint('Google backend auth error: $e');
     }
 
+    _isLoading = false;
+    notifyListeners();
+    return false;
+  }
+
+  bool _handleGoogleAuthFailure(Object e) {
+    if (e is fb.FirebaseAuthException) {
+      final code = e.code.toLowerCase();
+      debugPrint('Firebase Google Sign-In error: ${e.code} ${e.message}');
+      if (code.contains('popup-closed-by-user') || code.contains('cancelled')) {
+        // Deliberate cancellation: no scary error banner.
+        _authError = null;
+      } else {
+        _authError = _googleErrorMessage(code);
+      }
+    } else {
+      debugPrint('Google Sign-In unavailable: $e');
+      _authError = kIsWeb
+          ? 'Google Sign-In is unavailable right now. Please use email and password.'
+          : 'Google Sign-In is not available in this build. Please use email and password.';
+    }
     _isLoading = false;
     notifyListeners();
     return false;

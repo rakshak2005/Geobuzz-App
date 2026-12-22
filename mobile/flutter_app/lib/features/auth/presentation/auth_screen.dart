@@ -38,6 +38,8 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   void initState() {
     super.initState();
+    // [PREMIUM] Surface any error left by a failed Google redirect sign-in.
+    _inlineError = context.read<AuthProvider>().authError;
     // [PREMIUM] Wake the hosted API in the background while the visitor types
     // so the first sign-in attempt does not hit a sleeping server.
     context.read<AuthProvider>().warmUpServer();
