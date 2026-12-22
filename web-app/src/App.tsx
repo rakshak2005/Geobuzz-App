@@ -83,23 +83,12 @@ export function AppRoutes() {
     );
   }
 
-  if (route.startsWith('/signin')) {
+  if (route.startsWith('/signin') || route.startsWith('/signup')) {
     return (
       <AuthPage
-        mode="signin"
-        onModeChange={() => {
-          window.location.hash = '#/signup';
-        }}
-      />
-    );
-  }
-
-  if (route.startsWith('/signup')) {
-    return (
-      <AuthPage
-        mode="signup"
-        onModeChange={() => {
-          window.location.hash = '#/signin';
+        mode={route.startsWith('/signup') ? 'signup' : 'signin'}
+        onModeChange={(mode) => {
+          window.location.hash = mode === 'signup' ? '#/signup' : '#/signin';
         }}
       />
     );
@@ -107,8 +96,11 @@ export function AppRoutes() {
 
   return (
     <Landing
-      onEnter={() => {
+      onLogin={() => {
         window.location.hash = '#/signin';
+      }}
+      onStart={() => {
+        window.location.hash = '#/signup';
       }}
     />
   );
