@@ -41,7 +41,7 @@ const publicUser = (user) => ({
 // against Google's published securetoken certificates, exactly like the
 // Firebase Admin SDK does.
 // ---------------------------------------------------------------------------
-const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'geobuzz-66a07';
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'geobuzz-9c0dc';
 const FIREBASE_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
 const FIREBASE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
