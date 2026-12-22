@@ -1,0 +1,18 @@
+name: Keep Backend Awake
+
+# The API is hosted on Render's free tier, which spins down after ~15 minutes
+# of inactivity. A sleeping service made the first login fail with a misleading
+# CORS preflight error. Pinging the health endpoint keeps it warm.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render health endpoint
+        run: |
+          curl --fail --silent --show-error --max-time 60 \
+            https://geobuzz-backend.onrender.com/api/health
