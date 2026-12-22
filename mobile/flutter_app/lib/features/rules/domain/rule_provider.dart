@@ -29,8 +29,9 @@ class RuleProvider extends ChangeNotifier {
     final baseUrl = ApiConfig.baseUrl;
     _dio = Dio(BaseOptions(
       baseUrl: baseUrl,
-      connectTimeout: const Duration(seconds: 8),
-      receiveTimeout: const Duration(seconds: 8),
+      // [PREMIUM] Long enough to ride out a free-tier backend cold start.
+      connectTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 30),
       headers: {'Content-Type': 'application/json'},
     ));
   }
