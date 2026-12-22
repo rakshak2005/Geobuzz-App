@@ -11,12 +11,13 @@ import {
 } from 'firebase/auth';
 
 const firebaseConfig = {
-  apiKey: 'AIzaSyBveZ0AiSefoGbXMqfu3uSVcg7U-WmshS0',
-  appId: '1:412427794699:web:701bec824254f288550a0e',
-  messagingSenderId: '412427794699',
-  projectId: 'geobuzz-66a07',
-  authDomain: 'geobuzz-66a07.firebaseapp.com',
-  storageBucket: 'geobuzz-66a07.firebasestorage.app',
+  apiKey: 'AIzaSyDIaTKIw1gh5rOgR3IT5Nh7a_gnm1_EwQQ',
+  appId: '1:952191417198:web:637ef3011db8f2ae079f7f',
+  messagingSenderId: '952191417198',
+  projectId: 'geobuzz-9c0dc',
+  authDomain: 'geobuzz-9c0dc.firebaseapp.com',
+  storageBucket: 'geobuzz-9c0dc.firebasestorage.app',
+  measurementId: 'G-MTHBPJJW01',
 };
 
 export const GOOGLE_REDIRECT_PENDING_KEY = 'geobuzz.google_redirect';
