@@ -40,6 +40,7 @@ class AuthProvider extends ChangeNotifier {
   String? _token;
   bool _isLoading = false;
   String? _authError;
+  bool _warmUpStarted = false;
 
   bool get isAuthenticated => _isAuthenticated;
   String? get userName => _userName;
@@ -49,13 +50,56 @@ class AuthProvider extends ChangeNotifier {
   String? get authError => _authError;
 
   AuthProvider() {
+    // [PREMIUM] Hosted backends on free tiers can take ~30-50 s to wake from
+    // sleep. A 12 s timeout aborted the login before the server came back, and
+    // the browser surfaced that as a misleading "blocked by CORS policy" error.
     _dio = Dio(BaseOptions(
       baseUrl: ApiConfig.baseUrl,
-      connectTimeout: const Duration(seconds: 12),
-      receiveTimeout: const Duration(seconds: 12),
-      sendTimeout: const Duration(seconds: 12),
+      connectTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 45),
+      sendTimeout: const Duration(seconds: 45),
       headers: const {'Content-Type': 'application/json'},
     ));
+  }
+
+  /// [PREMIUM] Best-effort wake-up ping fired as soon as the sign-in screen
+  /// appears, so the API is likely awake by the time the visitor submits.
+  Future<void> warmUpServer() async {
+    if (_warmUpStarted) return;
+    _warmUpStarted = true;
+    try {
+      await _dio.get(
+        '/health',
+        options: Options(
+          receiveTimeout: const Duration(seconds: 45),
+          sendTimeout: const Duration(seconds: 45),
+          validateStatus: (_) => true,
+        ),
+      );
+    } catch (_) {
+      // Allow a later attempt if the first ping failed (e.g. offline).
+      _warmUpStarted = false;
+    }
+  }
+
+  /// [PREMIUM] Retry once when the connection itself fails (cold start, edge
+  /// proxy hiccup), but never retry a request the server actually answered.
+  Future<Response<dynamic>> _postWithRetry(
+    String path,
+    Map<String, dynamic> data,
+  ) async {
+    try {
+      return await _dio.post(path, data: data);
+    } on DioException catch (e) {
+      final transient = e.response == null &&
+          (e.type == DioExceptionType.connectionError ||
+              e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.sendTimeout ||
+              e.type == DioExceptionType.receiveTimeout);
+      if (!transient) rethrow;
+      await Future.delayed(const Duration(milliseconds: 1200));
+      return _dio.post(path, data: data);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -220,9 +264,9 @@ class AuthProvider extends ChangeNotifier {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
-        return 'The server took too long to respond. Please try again.';
+        return 'The GeoBuzz server is taking longer than usual to respond. Please try again in a moment.';
       case DioExceptionType.connectionError:
-        return 'Cannot reach the GeoBuzz server. Check your internet connection and try again.';
+        return 'Cannot reach the GeoBuzz server. It may be waking up — wait a few seconds and try again.';
       case DioExceptionType.badCertificate:
         return 'A secure connection could not be established. Please try again.';
       case DioExceptionType.cancel:
@@ -253,7 +297,7 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _dio.post('/auth/login', data: {
+      final response = await _postWithRetry('/auth/login', {
         'email': email.trim().toLowerCase(),
         // [PREMIUM] never trim passwords — spaces can be intentional.
         'password': password,
@@ -277,6 +321,7 @@ class AuthProvider extends ChangeNotifier {
       _authError = _serverMessage(data, 'Invalid email or password.');
     } on DioException catch (e) {
       final status = e.response?.statusCode;
+      debugPrint('Login network error: ${e.type} status=$status');
       if (status == 401 || status == 403) {
         _authError = _serverMessage(
           e.response?.data,
@@ -309,7 +354,7 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _dio.post('/auth/register', data: {
+      final response = await _postWithRetry('/auth/register', {
         'name': name.trim(),
         'email': email.trim().toLowerCase(),
         'password': password,
@@ -424,7 +469,7 @@ class AuthProvider extends ChangeNotifier {
       // can no longer claim an arbitrary email address.
       final idToken = await fbUser.getIdToken();
 
-      final response = await _dio.post('/auth/google', data: {
+      final response = await _postWithRetry('/auth/google', {
         'idToken': idToken,
         'email': email,
         'name': fbUser.displayName ?? customName,

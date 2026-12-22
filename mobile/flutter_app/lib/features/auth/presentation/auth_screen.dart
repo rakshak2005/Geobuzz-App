@@ -36,6 +36,14 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _obscureConfirmPassword = true;
 
   @override
+  void initState() {
+    super.initState();
+    // [PREMIUM] Wake the hosted API in the background while the visitor types
+    // so the first sign-in attempt does not hit a sleeping server.
+    context.read<AuthProvider>().warmUpServer();
+  }
+
+  @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
