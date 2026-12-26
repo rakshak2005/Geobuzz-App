@@ -6,6 +6,7 @@ import {
   GoogleAuthProvider,
   getAuth,
   getRedirectResult,
+  signInWithPopup,
   signInWithRedirect,
   type Auth,
 } from 'firebase/auth';
@@ -41,6 +42,47 @@ function getFirebaseAuth(): Auth {
   return getAuth(app);
 }
 
+interface InternalAuth {
+  authStateReady?: () => Promise<void>;
+  _popupRedirectResolver?: {
+    _initialize?: (auth: Auth) => Promise<unknown>;
+  };
+}
+
+let preloadPromise: Promise<void> | null = null;
+
+/**
+ * Warm Firebase Auth and its hidden auth iframe while the page is idle.
+ *
+ * `signInWithPopup` waits for that iframe (gapi + /__/auth/iframe) before it
+ * calls `window.open()`. On a slow connection that wait pushes the popup past
+ * the browser's user-gesture window and the popup gets blocked, so we start
+ * the same initialisation up front on mount.
+ */
+export function preloadGoogleAuth(): Promise<void> {
+  if (!googleAuthEnabled) return Promise.resolve();
+  if (preloadPromise) return preloadPromise;
+
+  preloadPromise = (async () => {
+    try {
+      const auth = getFirebaseAuth();
+      const internal = auth as unknown as InternalAuth;
+      if (typeof internal.authStateReady === 'function') {
+        await internal.authStateReady();
+      }
+      const resolver = internal._popupRedirectResolver;
+      if (resolver && typeof resolver._initialize === 'function') {
+        await resolver._initialize(auth);
+      }
+    } catch (error) {
+      // Let a later click retry the SDK initialisation.
+      preloadPromise = null;
+      throw error;
+    }
+  })();
+  return preloadPromise;
+}
+
 function createGoogleProvider(): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
   provider.addScope('email');
@@ -64,22 +106,53 @@ async function toIdentity(user: {
   };
 }
 
+function isPopupBlocked(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code: unknown }).code)
+      : '';
+  return (
+    code.includes('popup-blocked') ||
+    code.includes('operation-not-supported-in-this-environment') ||
+    code.includes('web-storage-unsupported')
+  );
+}
+
 /**
- * Start Google sign-in with a full-page redirect instead of a popup. Popups
- * are frequently blocked by browsers (and affected by cross-origin opener
- * policies); a redirect always works and matches the Flutter web client.
+ * Sign in with Google. A popup is preferred: modern browsers partition or
+ * block the cross-origin storage Firebase needs to hand a full-page redirect
+ * back to the app, so getRedirectResult() silently returns null. Popups
+ * resolve directly in the opener and work with `same-origin-allow-popups`.
+ * Redirect remains as a fallback when the browser refuses the popup.
+ *
+ * Returns the Google identity, or `null` when a redirect fallback has started
+ * and the page is navigating away.
  */
-export async function signInWithGoogle(remember: boolean): Promise<void> {
+export async function signInWithGoogle(
+  remember: boolean,
+): Promise<GoogleIdentity | null> {
   if (!googleAuthEnabled) {
     throw new Error('Google sign-in is disabled for this build.');
   }
+  const auth = getFirebaseAuth();
+  try {
+    const credential = await signInWithPopup(auth, createGoogleProvider());
+    if (!credential.user) {
+      throw new Error('Google sign-in did not return an account. Please try again.');
+    }
+    return await toIdentity(credential.user);
+  } catch (error) {
+    if (!isPopupBlocked(error)) throw error;
+  }
+
   try {
     localStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, 'pending');
     localStorage.setItem(GOOGLE_REDIRECT_REMEMBER_KEY, remember ? '1' : '0');
   } catch {
     /* storage may be blocked in private mode */
   }
-  await signInWithRedirect(getFirebaseAuth(), createGoogleProvider());
+  await signInWithRedirect(auth, createGoogleProvider());
+  return null;
 }
 
 /** Complete a pending redirect when the browser returns from Google. */
@@ -104,6 +177,9 @@ export function googleErrorMessage(error: unknown): string {
   }
   if (code.includes('popup-blocked')) {
     return 'Your browser blocked the Google popup. Allow popups for this site and try again.';
+  }
+  if (code.includes('web-storage-unsupported')) {
+    return 'Your browser is blocking the storage Google sign-in needs. Allow site data/cookies for this site and try again.';
   }
   if (code.includes('unauthorized-domain') || code.includes('invalid-origin')) {
     return 'Google sign-in is not enabled for this domain yet. Add it in Firebase → Authentication → Settings → Authorized domains, or use email and password.';

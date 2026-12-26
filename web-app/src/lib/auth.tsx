@@ -14,6 +14,7 @@ import {
   GOOGLE_REDIRECT_PENDING_KEY,
   GOOGLE_REDIRECT_REMEMBER_KEY,
   googleErrorMessage,
+  preloadGoogleAuth,
   signInWithGoogle,
 } from './firebase';
 import type { User } from './types';
@@ -83,6 +84,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     mounted.current = true;
     // Wake the hosted API while the visitor is on the auth screen.
     void api.warmUp();
+    // Initialise Firebase ahead of the click so Google's popup opens directly
+    // inside the user gesture instead of waiting for auth storage/iframe setup.
+    void preloadGoogleAuth().catch(() => {
+      /* the click will surface the real error and retry */
+    });
     return () => {
       mounted.current = false;
     };
@@ -197,23 +203,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
-  const loginWithGoogle = useCallback(async (remember: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
-      // Navigates the browser to Google; the pending marker is completed when
-      // Google redirects back to this page.
-      await signInWithGoogle(remember);
-      return true;
-    } catch (err) {
-      clearGoogleRedirectMarkers();
-      if (mounted.current) {
-        setError(googleErrorMessage(err));
-        setBusy(false);
+  const loginWithGoogle = useCallback(
+    async (remember: boolean) => {
+      setBusy(true);
+      setError(null);
+      try {
+        // Popup resolves here directly. `null` means the browser refused the
+        // popup and a full-page redirect fallback is already navigating away.
+        const identity = await signInWithGoogle(remember);
+        if (!identity) return true;
+        if (!identity.email) {
+          throw new Error(
+            'This Google account did not share an email address. Please try another account.',
+          );
+        }
+        const result = await api.google(identity.idToken, {
+          email: identity.email,
+          name: identity.name,
+          googleId: identity.uid,
+        });
+        persist(result.token, result.user, remember);
+        return true;
+      } catch (err) {
+        clearGoogleRedirectMarkers();
+        if (mounted.current) {
+          const message = googleErrorMessage(err);
+          setError(message || null);
+        }
+        return false;
+      } finally {
+        if (mounted.current) setBusy(false);
       }
-      return false;
-    }
-  }, []);
+    },
+    [persist],
+  );
 
   const logout = useCallback(() => {
     tokenStore.clear();

@@ -3,7 +3,7 @@ import { Modal } from '../components/ui';
 import { ArrowIcon, BrandLogo } from '../components/BrandLogo';
 import { HeroBackground } from '../components/HeroBackground';
 import { useAuth } from '../lib/auth';
-import { googleAuthEnabled } from '../lib/firebase';
+import { googleAuthEnabled, preloadGoogleAuth } from '../lib/firebase';
 
 type Mode = 'signin' | 'signup';
 
@@ -36,6 +36,30 @@ export function AuthPage({
   const [showConfirm, setShowConfirm] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [googleReady, setGoogleReady] = useState(!googleAuthEnabled);
+
+  // Do not open the Google popup until Firebase's auth iframe is warm;
+  // otherwise the browser treats it as a late popup and blocks it.
+  useEffect(() => {
+    if (!googleAuthEnabled) return;
+    let cancelled = false;
+    const timeout = window.setTimeout(() => {
+      if (!cancelled) setGoogleReady(true);
+    }, 10000);
+    void preloadGoogleAuth()
+      .catch(() => {
+        /* retry happens on click */
+      })
+      .finally(() => {
+        if (cancelled) return;
+        window.clearTimeout(timeout);
+        setGoogleReady(true);
+      });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, []);
 
   const isLogin = mode === 'signin';
   const message = localError ?? error;
@@ -338,7 +362,7 @@ export function AuthPage({
                       type="button"
                       className="a-google"
                       onClick={google}
-                      disabled={busy}
+                      disabled={busy || !googleReady}
                     >
                       <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
                         <path
@@ -358,7 +382,9 @@ export function AuthPage({
                           d="M24 48c6.6 0 12.1-2.2 16.1-5.9l-7.3-5.7c-2 1.4-4.7 2.3-8.8 2.3-6.2 0-11.5-3.7-13.4-8.9l-8 6.2C6.5 42.6 14.6 48 24 48z"
                         />
                       </svg>
-                      <span>Continue with Google</span>
+                      <span>
+                        {googleReady ? 'Continue with Google' : 'Preparing Google sign-in…'}
+                      </span>
                     </button>
                   </>
                 ) : null}
