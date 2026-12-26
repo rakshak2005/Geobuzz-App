@@ -37,6 +37,7 @@ export interface RuleAction {
   exitSoundProfileMode?: string | null;
   alarmDurationSeconds?: number | null;
   alarmVibrate?: boolean | null;
+  smsRecipient?: string | null;
   reminderTitle?: string | null;
   reminderMessage?: string | null;
   isOneTime?: boolean | null;
