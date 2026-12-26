@@ -414,9 +414,18 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// [PREMIUM] Web uses Firebase's redirect flow instead of a popup. Popups are
-  /// blocked by browsers (especially when opened after async work) and are
-  /// fragile under cross-origin policies; a full-page redirect always works.
+  bool _isPopupUnavailable(String code) {
+    final normalized = code.toLowerCase();
+    return normalized.contains('popup-blocked') ||
+        normalized.contains('operation-not-supported-in-this-environment') ||
+        normalized.contains('web-storage-unsupported');
+  }
+
+  /// [PREMIUM] Web prefers Firebase's popup flow: modern browsers partition
+  /// cross-origin storage, which can make `getRedirectResult()` return null
+  /// after a full-page redirect from Google and leave the visitor signed out.
+  /// A popup resolves directly in the opener page. Redirect remains as a
+  /// fallback when the browser refuses the popup.
   Future<bool> signInWithGoogle({
     bool rememberMe = true,
     String? customEmail,
@@ -435,13 +444,33 @@ class AuthProvider extends ChangeNotifier {
       googleProvider.setCustomParameters({'prompt': 'select_account'});
 
       if (kIsWeb) {
-        final prefs = await _prefs();
-        await prefs.setString(_googleRedirectKey, 'pending');
-        await prefs.setString(_googleRememberKey, rememberMe ? '1' : '0');
-        await fb.FirebaseAuth.instance.signInWithRedirect(googleProvider);
-        // The page is navigating to Google now; keep the loading state so the
-        // button cannot be tapped twice while the browser unloads.
-        return false;
+        try {
+          final credential =
+              await fb.FirebaseAuth.instance.signInWithPopup(googleProvider);
+          final fbUser = credential.user;
+          if (fbUser == null) {
+            _authError =
+                'Google sign-in did not return an account. Please try again.';
+            _isLoading = false;
+            notifyListeners();
+            return false;
+          }
+          return await _finishGoogleSignIn(
+            fbUser,
+            rememberMe: rememberMe,
+            customName: customName,
+          );
+        } on fb.FirebaseAuthException catch (e) {
+          if (!_isPopupUnavailable(e.code)) rethrow;
+          // Popup refused: fall back to the full-page redirect flow.
+          final prefs = await _prefs();
+          await prefs.setString(_googleRedirectKey, 'pending');
+          await prefs.setString(_googleRememberKey, rememberMe ? '1' : '0');
+          await fb.FirebaseAuth.instance.signInWithRedirect(googleProvider);
+          // The page is navigating to Google now; keep the loading state so
+          // the button cannot be tapped twice while the browser unloads.
+          return false;
+        }
       }
 
       final credential =
@@ -574,6 +603,9 @@ class AuthProvider extends ChangeNotifier {
   String _googleErrorMessage(String code) {
     if (code.contains('popup-blocked')) {
       return 'Your browser blocked the Google popup. Allow popups for this site and try again.';
+    }
+    if (code.contains('web-storage-unsupported')) {
+      return 'Your browser is blocking the storage Google sign-in needs. Allow site data/cookies for this site and try again.';
     }
     if (code.contains('unauthorized-domain') || code.contains('invalid-origin')) {
       return 'Google sign-in is not enabled for this domain yet. Use email and password, or add this domain in Firebase Authentication → Settings.';
