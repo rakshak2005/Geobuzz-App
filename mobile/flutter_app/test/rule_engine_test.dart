@@ -6,6 +6,15 @@ import 'package:geobuzz/shared/models/rule_action.dart';
 import 'package:geobuzz/shared/models/geofence_state.dart';
 
 void main() {
+  test('SMS recipient and text survive storage serialization', () {
+    const action = RuleAction(type: ActionType.reminder,
+      smsRecipient: '+15555550123', reminderMessage: 'I have reached.', isOneTime: true);
+    final restored = RuleAction.fromMap(action.toMap());
+    expect(restored.smsRecipient, action.smsRecipient);
+    expect(restored.reminderMessage, action.reminderMessage);
+    expect(restored.isOneTime, isTrue);
+  });
+
   group('RuleModel Serialization & State Machine Tests', () {
     test('RuleModel serialization and deserialization preserves properties', () {
       final rule = RuleModel(

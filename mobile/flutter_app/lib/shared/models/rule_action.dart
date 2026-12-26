@@ -69,6 +69,7 @@ class RuleAction extends Equatable {
   final String? alarmSound;
 
   // Reminder configs
+  final String? smsRecipient;
   final String? reminderTitle;
   final String? reminderMessage;
   final bool isOneTime;
@@ -83,6 +84,7 @@ class RuleAction extends Equatable {
     this.alarmDurationSeconds = 15,
     this.alarmVibrate = true,
     this.alarmSound,
+    this.smsRecipient,
     this.reminderTitle,
     this.reminderMessage,
     this.isOneTime = false,
@@ -97,6 +99,7 @@ class RuleAction extends Equatable {
       'alarmDurationSeconds': alarmDurationSeconds,
       'alarmVibrate': alarmVibrate ? 1 : 0,
       'alarmSound': alarmSound,
+      'smsRecipient': smsRecipient,
       'reminderTitle': reminderTitle,
       'reminderMessage': reminderMessage,
       'isOneTime': isOneTime ? 1 : 0,
@@ -112,6 +115,7 @@ class RuleAction extends Equatable {
       alarmDurationSeconds: (map['alarmDurationSeconds'] as num?)?.toInt() ?? 15,
       alarmVibrate: map['alarmVibrate'] == 1 || map['alarmVibrate'] == true,
       alarmSound: map['alarmSound'] as String?,
+      smsRecipient: map['smsRecipient'] as String?,
       reminderTitle: map['reminderTitle'] as String?,
       reminderMessage: map['reminderMessage'] as String?,
       isOneTime: map['isOneTime'] == 1 || map['isOneTime'] == true,
@@ -127,6 +131,7 @@ class RuleAction extends Equatable {
         alarmDurationSeconds,
         alarmVibrate,
         alarmSound,
+        smsRecipient,
         reminderTitle,
         reminderMessage,
         isOneTime,

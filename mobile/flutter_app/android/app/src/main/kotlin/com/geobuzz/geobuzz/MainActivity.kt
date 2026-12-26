@@ -22,6 +22,28 @@ class MainActivity : FlutterActivity() {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
             when (call.method) {
+                "sendSms" -> {
+                    if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.SEND_SMS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        androidx.core.app.ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.SEND_SMS), 731)
+                        result.error("SMS_PERMISSION", "Allow SMS permission, then retry the automation. No message was sent.", null)
+                        return@setMethodCallHandler
+                    }
+                    val recipient = call.argument<String>("recipient") ?: ""
+                    val message = call.argument<String>("message") ?: ""
+                    if (!recipient.matches(Regex("^\\+?[1-9]\\d{6,14}$")) || message.isBlank()) {
+                        result.error("INVALID_SMS", "A valid recipient and message are required", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val sms = android.telephony.SmsManager.getDefault()
+                        sms.sendMultipartTextMessage(recipient, null, sms.divideMessage(message), null, null)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SMS_FAILED", e.localizedMessage, null)
+                    }
+                }
+
                 "getRingerMode" -> {
                     val mode = when (audioManager.ringerMode) {
                         AudioManager.RINGER_MODE_SILENT -> "SILENT"

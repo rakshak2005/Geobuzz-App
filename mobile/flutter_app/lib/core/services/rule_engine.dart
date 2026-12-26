@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
@@ -113,6 +114,22 @@ class RuleEngine {
       if (shouldTriggerImmediately) {
         await _executeAction(rule, 'ENTER', distance);
       }
+      return;
+    }
+
+    // Evaluate approach independently so entering the inner radius cannot
+    // swallow an approach event or repeatedly reset its state.
+    if (rule.trigger.type == TriggerType.near) {
+      final isNear = distance <= (rule.trigger.nearThresholdMeters ?? radius * 1.5);
+      final shouldFire = isNear && previousStatus != GeofenceStatus.near;
+      state = state.copyWith(
+        status: isNear ? GeofenceStatus.near : GeofenceStatus.outside,
+        lastDistance: distance,
+        lastEvaluatedAt: DateTime.now(),
+      );
+      _stateMap[rule.id] = state;
+      await _db.saveGeofenceState(state);
+      if (shouldFire) await _executeAction(rule, 'NEAR', distance);
       return;
     }
 
@@ -265,6 +282,16 @@ class RuleEngine {
           break;
 
         case ActionType.reminder:
+          if (action.smsRecipient?.isNotEmpty == true) {
+            if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+              throw StateError('SMS automation requires Android');
+            }
+            await const MethodChannel('com.geobuzz/device_channel').invokeMethod('sendSms', {
+              'recipient': action.smsRecipient, 'message': action.reminderMessage,
+            });
+            message = 'SMS submitted to the phone carrier';
+            break;
+          }
           final title = action.reminderTitle?.isNotEmpty == true
               ? action.reminderTitle!
               : 'GeoBuzz Reminder: ${rule.name}';
@@ -285,6 +312,10 @@ class RuleEngine {
             await reloadRules();
           }
           break;
+      }
+      if (action.isOneTime) {
+        await _db.toggleRuleStatus(rule.id, false);
+        await reloadRules();
       }
     } catch (e) {
       executionStatus = 'FAILURE';

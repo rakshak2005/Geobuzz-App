@@ -137,6 +137,7 @@ class _RuleWizardScreenState extends State<RuleWizardScreen> {
             : null,
         alarmDurationSeconds: _alarmDurationSeconds,
         alarmVibrate: _alarmVibrate,
+        smsRecipient: _selectedAction == ActionType.reminder ? widget.existingRule?.action.smsRecipient : null,
         reminderTitle: _reminderTitleController.text.trim(),
         reminderMessage: _reminderMessageController.text.trim(),
         isOneTime: _isOneTimeReminder,
