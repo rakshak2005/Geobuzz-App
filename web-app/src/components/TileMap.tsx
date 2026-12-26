@@ -13,15 +13,27 @@ export interface MapMarker {
   label: string;
   radius?: number;
   color?: string;
+  /** "me" renders the live-location dot instead of a place pin. */
+  kind?: 'place' | 'me' | 'event';
+  /** Allow dragging this marker to update position (mock GPS). */
+  draggable?: boolean;
+  /** Travel heading in degrees clockwise from north. */
+  heading?: number;
 }
 
 interface TileMapProps {
   center: { lat: number; lng: number };
   zoom?: number;
   markers?: MapMarker[];
+  route?: Array<{ lat: number; lng: number }>;
+  routeColor?: string;
   height?: number;
   interactive?: boolean;
   className?: string;
+  /** Increment to re-centre on `center` and resume following it. */
+  recenterKey?: number;
+  onSelect?: (point: { lat: number; lng: number }) => void;
+  onMarkerDrag?: (id: string, point: { lat: number; lng: number }) => void;
 }
 
 const TILE_SIZE = 256;
@@ -57,23 +69,38 @@ function unproject(x: number, y: number, zoom: number) {
 
 function metersToPixels(meters: number, lat: number, zoom: number): number {
   const size = worldSize(zoom);
-  return (meters / EARTH_CIRCUMFERENCE) * size * Math.cos((lat * Math.PI) / 180) * 2;
+  return (meters / EARTH_CIRCUMFERENCE) * size / Math.cos((lat * Math.PI) / 180);
 }
 
 export function TileMap({
   center,
   zoom: initialZoom = 13.5,
   markers = [],
+  route,
+  routeColor = '#315cf4',
   height = 360,
   interactive = true,
   className = '',
+  recenterKey,
+  onSelect,
+  onMarkerDrag,
 }: TileMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 640, height });
   const [view, setView] = useState({ ...center, zoom: initialZoom });
   const drag = useRef<{ x: number; y: number; lat: number; lng: number } | null>(null);
+  const markerDrag = useRef<string | null>(null);
   const frame = useRef<number | null>(null);
   const pending = useRef<{ x: number; y: number } | null>(null);
+  // Once the visitor pans or zooms the map we stop auto-following `center` /
+  // `zoom` (e.g. live GPS updates) until they press the recentre control.
+  const userPanned = useRef(false);
+  const userZoomed = useRef(false);
+  const centerRef = useRef(center);
+  centerRef.current = center;
+  const zoomRef = useRef(initialZoom);
+  zoomRef.current = initialZoom;
+  const lastRecenterKey = useRef(recenterKey);
 
   // OSM serves tiles per integer zoom level. Callers pass fractional zooms for
   // a nicer default framing, so round once here — otherwise the URL becomes
@@ -81,8 +108,25 @@ export function TileMap({
   const zoom = Math.round(view.zoom);
 
   useEffect(() => {
+    if (userPanned.current) return;
     setView((current) => ({ ...current, lat: center.lat, lng: center.lng }));
   }, [center.lat, center.lng]);
+
+  // Keep the framing in sync when the caller changes the default zoom (for
+  // example once the live location arrives and the map should zoom in).
+  useEffect(() => {
+    if (userZoomed.current) return;
+    setView((current) => ({ ...current, zoom: initialZoom }));
+  }, [initialZoom]);
+
+  useEffect(() => {
+    if (recenterKey === undefined) return;
+    if (lastRecenterKey.current === recenterKey) return;
+    lastRecenterKey.current = recenterKey;
+    userPanned.current = false;
+    userZoomed.current = false;
+    setView({ ...centerRef.current, zoom: zoomRef.current });
+  }, [recenterKey]);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -131,7 +175,7 @@ export function TileMap({
 
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      if (!interactive) return;
+      if (!interactive || markerDrag.current) return;
       (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
       drag.current = {
         x: event.clientX,
@@ -156,6 +200,7 @@ export function TileMap({
         const point = pending.current;
         const start = drag.current;
         if (!point || !start) return;
+        if (point.x !== start.x || point.y !== start.y) userPanned.current = true;
         const centerPx = project(start.lat, start.lng, zoom);
         const next = unproject(
           centerPx.x - (point.x - start.x),
@@ -178,11 +223,39 @@ export function TileMap({
   }, []);
 
   const shiftZoom = useCallback((delta: number) => {
+    userZoomed.current = true;
     setView((current) => ({
       ...current,
       zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(current.zoom) + delta)),
     }));
   }, []);
+
+  const pointToLatLng = useCallback(
+    (clientX: number, clientY: number) => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return null;
+      const point = unproject(
+        viewport.topLeft.x + (clientX - rect.left),
+        viewport.topLeft.y + (clientY - rect.top),
+        zoom,
+      );
+      return {
+        lat: Math.max(-85.05112878, Math.min(85.05112878, point.lat)),
+        lng: ((point.lng + 180) % 360 + 360) % 360 - 180,
+      };
+    },
+    [viewport.topLeft.x, viewport.topLeft.y, zoom],
+  );
+
+  const routePoints = useMemo(() => {
+    if (!route || route.length < 2) return '';
+    return route
+      .map((point) => {
+        const projected = project(point.lat, point.lng, zoom);
+        return `${projected.x - viewport.topLeft.x},${projected.y - viewport.topLeft.y}`;
+      })
+      .join(' ');
+  }, [route, viewport.topLeft.x, viewport.topLeft.y, zoom]);
 
   return (
     <div
@@ -191,7 +264,15 @@ export function TileMap({
       style={{ height }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={endDrag}
+      onPointerUp={(event) => {
+        const start = drag.current;
+        if (onSelect && start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5 &&
+            !(event.target as HTMLElement).closest('button')) {
+          const point = pointToLatLng(event.clientX, event.clientY);
+          if (point) onSelect(point);
+        }
+        endDrag();
+      }}
       onPointerCancel={endDrag}
       onPointerLeave={endDrag}
     >
@@ -210,6 +291,26 @@ export function TileMap({
           ))}
         </div>
 
+        {routePoints ? (
+          <svg
+            className="tilemap__route"
+            width={size.width}
+            height={size.height}
+            viewBox={`0 0 ${size.width} ${size.height}`}
+            aria-hidden
+          >
+            <polyline
+              points={routePoints}
+              fill="none"
+              stroke={routeColor}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeDasharray="9 7"
+            />
+          </svg>
+        ) : null}
+
         {markers.map((marker) => {
           const point = project(marker.lat, marker.lng, zoom);
           const left = point.x - viewport.topLeft.x;
@@ -218,6 +319,36 @@ export function TileMap({
             ? metersToPixels(marker.radius, marker.lat, zoom)
             : 0;
           const color = marker.color ?? '#14563F';
+          const isMe = marker.kind === 'me';
+          const isEvent = marker.kind === 'event';
+          const dragHandlers =
+            marker.draggable && onMarkerDrag
+              ? {
+                  onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+                    event.stopPropagation();
+                    // Stop auto-following `center` while dragging; otherwise the
+                    // map recentres on every mock-position update under the cursor.
+                    userPanned.current = true;
+                    markerDrag.current = marker.id;
+                    event.currentTarget.setPointerCapture?.(event.pointerId);
+                  },
+                  onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
+                    if (markerDrag.current !== marker.id) return;
+                    event.stopPropagation();
+                    const point = pointToLatLng(event.clientX, event.clientY);
+                    if (point) onMarkerDrag(marker.id, point);
+                  },
+                  onPointerUp: (event: React.PointerEvent<HTMLElement>) => {
+                    event.stopPropagation();
+                    markerDrag.current = null;
+                    event.currentTarget.releasePointerCapture?.(event.pointerId);
+                  },
+                  onPointerCancel: (event: React.PointerEvent<HTMLElement>) => {
+                    event.stopPropagation();
+                    markerDrag.current = null;
+                  },
+                }
+              : {};
           return (
             <div key={marker.id}>
               {ring > 0 ? (
@@ -233,19 +364,55 @@ export function TileMap({
                   }}
                 />
               ) : null}
-              <span
-                className="tilemap__pin"
-                style={{
-                  left,
-                  top,
-                  borderColor: color,
-                  color,
-                }}
-                title={marker.label}
-              >
-                <span className="tilemap__pin-dot" style={{ background: color }} />
-                <em>{marker.label}</em>
-              </span>
+              {isMe ? (
+                <span
+                  className={`tilemap__me${marker.draggable ? ' tilemap__me--draggable' : ''}`}
+                  style={{ left, top, color }}
+                  title={marker.label}
+                  {...dragHandlers}
+                >
+                  {marker.heading !== undefined ? (
+                    <span
+                      className="tilemap__me-heading"
+                      style={{ transform: `rotate(${marker.heading}deg)` }}
+                    />
+                  ) : null}
+                  <span
+                    className="tilemap__me-pulse"
+                    style={{ background: color }}
+                  />
+                  <span
+                    className="tilemap__me-dot"
+                    style={{ background: color }}
+                  />
+                  <em>{marker.label}</em>
+                </span>
+              ) : isEvent ? (
+                <span
+                  className="tilemap__event"
+                  style={{ left, top, borderColor: color, color }}
+                  title={marker.label}
+                  {...dragHandlers}
+                >
+                  <span style={{ background: color }} />
+                  <em>{marker.label}</em>
+                </span>
+              ) : (
+                <span
+                  className="tilemap__pin"
+                  style={{
+                    left,
+                    top,
+                    borderColor: color,
+                    color,
+                  }}
+                  title={marker.label}
+                  {...dragHandlers}
+                >
+                  <span className="tilemap__pin-dot" style={{ background: color }} />
+                  <em>{marker.label}</em>
+                </span>
+              )}
             </div>
           );
         })}
@@ -261,7 +428,11 @@ export function TileMap({
           </button>
           <button
             type="button"
-            onClick={() => setView({ ...center, zoom: initialZoom })}
+            onClick={() => {
+              userPanned.current = false;
+              userZoomed.current = false;
+              setView({ ...center, zoom: initialZoom });
+            }}
             aria-label="Recentre map"
           >
             ◎
@@ -271,8 +442,11 @@ export function TileMap({
 
       <div className="tilemap__attribution">© OpenStreetMap contributors</div>
       <div className="tilemap__badge">
-        {markers.filter((marker) => marker.radius).length} active place
-        {markers.filter((marker) => marker.radius).length === 1 ? '' : 's'}
+        {markers.filter((marker) => marker.kind !== 'me' && marker.radius).length}{' '}
+        active place
+        {markers.filter((marker) => marker.kind !== 'me' && marker.radius).length === 1
+          ? ''
+          : 's'}
       </div>
     </div>
   );

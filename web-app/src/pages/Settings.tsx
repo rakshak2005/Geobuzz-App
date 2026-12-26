@@ -6,7 +6,7 @@ import { API_BASE_URL } from '../lib/api';
 
 export function Settings() {
   const { user, logout } = useAuth();
-  const { rules, history } = useWorkspace();
+  const { rules, history, error } = useWorkspace();
   const [dialog, setDialog] = useState<'privacy' | 'terms' | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -29,7 +29,7 @@ export function Settings() {
       <header className="page-head">
         <div>
           <Eyebrow>System</Eyebrow>
-          <h1 className="display">Settings.</h1>
+          <h1 className="display">Settings</h1>
           <p>
             Your account, your device permissions and the quiet machinery behind
             GeoBuzz.
@@ -78,16 +78,16 @@ export function Settings() {
               <Row
                 title="API endpoint"
                 subtitle={API_BASE_URL}
-                trailing={<StatusTag>Connected</StatusTag>}
+                trailing={<StatusTag>{error ? 'Check connection' : 'Configured'}</StatusTag>}
               />
               <Row
                 title="Sync"
                 subtitle="Automations and activity sync across Flutter and the web console"
-                trailing={<StatusTag>Live</StatusTag>}
+                trailing={<StatusTag>Cloud sync</StatusTag>}
               />
               <Row
                 title="Browser notifications"
-                subtitle="Optional preview alerts while this tab is open"
+                subtitle="Manage permission for browser notifications"
                 action={
                   <Button size="sm" variant="ghost" onClick={requestNotifications}>
                     Allow
@@ -113,7 +113,7 @@ export function Settings() {
               <Row
                 title="Version"
                 subtitle="GeoBuzz 1.0 · Flutter + React"
-                trailing={<StatusTag>Up to date</StatusTag>}
+                trailing={<StatusTag>1.0</StatusTag>}
               />
             </div>
           </Panel>

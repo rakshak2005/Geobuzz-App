@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useLiveLocation } from '../lib/location';
 import { useWorkspace } from '../lib/workspace';
 import { TileMap, type MapMarker } from '../components/TileMap';
 import {
@@ -12,9 +13,9 @@ import {
 
 export function MapPage({ onNew }: { onNew: () => void }) {
   const { rules, toggleRule } = useWorkspace();
-  const [locating, setLocating] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
+  const { position, status, error, start } = useLiveLocation();
+  const [recenterKey, setRecenterKey] = useState(0);
+  const locating = status === 'locating';
 
   const markers = useMemo<MapMarker[]>(() => {
     const places: MapMarker[] = rules
@@ -34,52 +35,37 @@ export function MapPage({ onNew }: { onNew: () => void }) {
                 ? '#47586A'
                 : '#B98A2E',
       }));
-    if (me) {
+    if (position) {
       places.push({
         id: 'me',
-        lat: me.lat,
-        lng: me.lng,
-        label: 'You',
+        lat: position.lat,
+        lng: position.lng,
+        label: position.accuracy > 1000 ? 'You (approximate)' : 'You',
+        radius: Math.max(position.accuracy, 25),
         color: '#131A16',
+        kind: 'me',
       });
     }
     return places;
-  }, [rules, me]);
+  }, [rules, position]);
 
-  const center = me ??
+  const center = position ??
     (markers[0]
       ? { lat: markers[0].lat, lng: markers[0].lng }
       : { lat: 12.9716, lng: 77.5946 });
 
   function locate() {
-    if (!navigator.geolocation) {
-      setNote('This browser does not expose a location API.');
-      return;
-    }
-    setLocating(true);
-    setNote(null);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setMe({
-          lat: position.coords.latitude,
-          lng: position.coords.longitude,
-        });
-        setLocating(false);
-      },
-      () => {
-        setNote('Location permission was refused. The map still shows your saved places.');
-        setLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
+    // Retry if permission was refused, then bring the live position back into view.
+    start();
+    setRecenterKey((key) => key + 1);
   }
 
   return (
-    <div className="page">
+    <div className="page map-workspace">
       <header className="page-head">
         <div>
           <Eyebrow>Live geography</Eyebrow>
-          <h1 className="display">The map.</h1>
+          <h1 className="display">Your places</h1>
           <p>
             Every place you care about, its boundary, and where you are right now.
           </p>
@@ -94,9 +80,9 @@ export function MapPage({ onNew }: { onNew: () => void }) {
         </div>
       </header>
 
-      {note ? (
-        <div className="banner" role="status">
-          {note}
+      {error ? (
+        <div className="banner banner--inline" role="status">
+          {error}
         </div>
       ) : null}
 
@@ -147,9 +133,10 @@ export function MapPage({ onNew }: { onNew: () => void }) {
         <Panel padded={false} className="map-full">
           <TileMap
             center={center}
-            zoom={me ? 14.5 : 13}
+            zoom={position ? 14.5 : 13}
             markers={markers}
             height={540}
+            recenterKey={recenterKey}
           />
         </Panel>
       </div>

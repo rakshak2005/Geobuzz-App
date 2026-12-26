@@ -1,13 +1,14 @@
+import { PRESETS, type Preset } from '../lib/presets';
 import { useMemo } from 'react';
 import { useAuth } from '../lib/auth';
+import { formatAccuracy, useLiveLocation } from '../lib/location';
 import { useWorkspace } from '../lib/workspace';
-import { TileMap } from '../components/TileMap';
+import { TileMap, type MapMarker } from '../components/TileMap';
 import {
   ACTION_ICON,
   actionTone,
   Button,
   EmptyState,
-  Eyebrow,
   Panel,
   SectionHeading,
   StatusTag,
@@ -23,125 +24,128 @@ function greeting(): string {
   return 'Good evening';
 }
 
-export function Overview({ onNew }: { onNew: () => void }) {
+export function Overview({
+  onNew,
+  onPreset,
+  onOpenGuide,
+}: {
+  onNew: () => void;
+  onPreset: (preset: Preset) => void;
+  onOpenGuide?: () => void;
+}) {
   const { user } = useAuth();
   const { rules, history, toggleRule } = useWorkspace();
+  const {
+    position,
+    error: locationError,
+    start: startLocation,
+  } = useLiveLocation();
 
   const activeRules = rules.filter((rule) => rule.isActive);
   const firstName = user?.name?.trim().split(/\s+/)[0] ?? 'there';
   const todayCount = history.filter((item) => isToday(item.timestamp)).length;
 
-  const markers = useMemo(
-    () =>
-      activeRules.map((rule) => ({
-        id: rule.id,
-        lat: rule.location.latitude,
-        lng: rule.location.longitude,
-        label: rule.location.name,
-        radius: rule.radius,
-        color:
-          rule.action.type === 'ALARM'
-            ? '#AD5F39'
-            : rule.action.type === 'SOUND_PROFILE'
-              ? '#14563F'
-              : rule.action.type === 'WIFI'
-                ? '#47586A'
-                : '#B98A2E',
-      })),
-    [activeRules],
-  );
+  const markers = useMemo<MapMarker[]>(() => {
+    const places: MapMarker[] = activeRules.map((rule) => ({
+      id: rule.id,
+      lat: rule.location.latitude,
+      lng: rule.location.longitude,
+      label: rule.location.name,
+      radius: rule.radius,
+      color:
+        rule.action.type === 'ALARM'
+          ? '#AD5F39'
+          : rule.action.type === 'SOUND_PROFILE'
+            ? '#14563F'
+            : rule.action.type === 'WIFI'
+              ? '#47586A'
+              : '#B98A2E',
+    }));
+    if (position) {
+      places.push({
+        id: 'me',
+        lat: position.lat,
+        lng: position.lng,
+        label: position.accuracy > 1000 ? 'You (approximate)' : 'You',
+        radius: Math.max(position.accuracy, 25),
+        color: '#131A16',
+        kind: 'me',
+      });
+    }
+    return places;
+  }, [activeRules, position]);
 
-  const mapCenter = markers[0]
-    ? { lat: markers[0].lat, lng: markers[0].lng }
-    : { lat: 12.9716, lng: 77.5946 };
+  const mapCenter = position
+    ? { lat: position.lat, lng: position.lng }
+    : markers[0]
+      ? { lat: markers[0].lat, lng: markers[0].lng }
+      : { lat: 12.9716, lng: 77.5946 };
 
   return (
-    <div className="page">
-      <header className="page-head">
-        <div>
-          <Eyebrow>
-            {new Date().toLocaleDateString(undefined, {
-              weekday: 'long',
-              day: 'numeric',
-              month: 'long',
-            })}
-          </Eyebrow>
-          <h1 className="display">
-            {greeting()}, {firstName}.
-          </h1>
-          <p>
-            {activeRules.length === 0
-              ? 'A quiet start. Add a place and let GeoBuzz handle the routine.'
-              : `${activeRules.length} ${
-                  activeRules.length === 1 ? 'automation is' : 'automations are'
-                } standing by. Everything else can wait.`}
-          </p>
+    <div className="page feature-home">
+      <header className="home-intro">
+        <div><span className="home-kicker">YOUR DAY, IN MOTION</span>
+          <h1>{greeting()}, {firstName}.</h1>
+          <p>Get there with less to think about.</p>
         </div>
-        <Button icon={<span aria-hidden>＋</span>} onClick={onNew}>
-          New automation
-        </Button>
+        <div className="home-intro__actions">
+          {onOpenGuide ? (
+            <button
+              type="button"
+              className="guide-pill"
+              onClick={onOpenGuide}
+              data-testid="open-welcome-guide"
+            >
+              <span aria-hidden>?</span> Quick guide
+            </button>
+          ) : null}
+          <a className="home-manage" href="#/app/automations">Manage automations <span aria-hidden>→</span></a>
+        </div>
       </header>
 
-      <Panel dark className="engine">
-        <div className="engine__copy">
-          <div className="engine__label">
-            <span className="pulse pulse--light" />
-            Location engine
+      <section className="feature-grid" aria-label="Main features">
+        <article className="feature-card feature-card--journey">
+          <div className="feature-card__top"><span className="feature-category">01 / JOURNEY ALARM</span><span className="feature-badge">Bus &amp; train</span></div>
+          <div className="journey-art" aria-hidden="true">
+            <svg viewBox="0 0 500 140"><path d="M-20 112 C75 112 80 30 180 30 S295 112 350 80 S430 25 520 25" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="5 7"/><circle cx="180" cy="30" r="7" fill="currentColor"/><circle cx="350" cy="80" r="16" fill="none" stroke="currentColor"/><circle cx="350" cy="80" r="6" fill="currentColor"/></svg>
+            <span className="journey-art__start">On your way</span><span className="journey-art__end">Your stop</span>
           </div>
-          <h2>
-            {activeRules.length === 0
-              ? 'Listening, quietly.'
-              : activeRules.length === 1
-                ? 'One place is on your mind.'
-                : `${activeRules.length} places are on your mind.`}
-          </h2>
-          <p>
-            GeoBuzz watches the boundaries you set, on-device, and acts only when
-            you cross one. No cloud polling, no noise.
-          </p>
-          <div className="engine__chips">
-            <span>
-              <b>{activeRules.length}</b> active
-            </span>
-            <span>On-device</span>
-            <span>±8 m signal</span>
+          <h2>Your stop.<br/>Right on cue.</h2>
+          <p>Pick your destination and get an alarm as you approach. Settle into the journey.</p>
+          <div className="feature-actions">
+            <button onClick={() => onPreset(PRESETS[0])}>Set a bus alarm <span aria-hidden>?</span></button>
+            <button onClick={() => onPreset(PRESETS[1])}>Set a train alarm <span aria-hidden>?</span></button>
           </div>
-        </div>
-        <Radar count={activeRules.length} />
-      </Panel>
+          <small>Choose your stop on the map. Set how far ahead to be alerted.</small>
+        </article>
+        <article className="feature-card feature-card--quiet">
+          <div className="feature-card__top"><span className="feature-category">02 / SOUND CONTROL</span><span className="feature-symbol" aria-hidden>?</span></div>
+          <div className="sound-art" aria-hidden="true">{[18,35,55,28,68,42,22,50,32,16,40,24].map((height, i) => <i key={i} style={{height}} />)}</div>
+          <h2>Quiet when<br/>it matters.</h2>
+          <p>Silence your phone at work, class or the cinema. Bring the sound back when you leave.</p>
+          <div className="feature-actions"><button onClick={() => onPreset(PRESETS[2])}>Set a quiet place <span aria-hidden>?</span></button></div>
+          <small>Automatic sound control on your Android phone.</small>
+        </article>
+        <article className="feature-card feature-card--message">
+          <div className="feature-card__top"><span className="feature-category">03 / ARRIVAL MESSAGES</span><span className="feature-symbol" aria-hidden>?</span></div>
+          <div className="message-art" aria-hidden="true"><span>I'm almost there.</span><span>I've arrived. See you soon!</span></div>
+          <h2>Keep your<br/>people in the loop.</h2>
+          <p>Send an SMS when you arrive or get close. You choose the person, place and words.</p>
+          <div className="feature-actions"><button onClick={() => onPreset(PRESETS[3])}>On arrival <span aria-hidden>?</span></button><button onClick={() => onPreset(PRESETS[4])}>Before arrival <span aria-hidden>?</span></button></div>
+          <small>Sent from your Android SIM. SMS permission required.</small>
+        </article>
+      </section>
 
-      <div className="stat-grid">
-        <Stat
-          label="Active automations"
-          value={String(activeRules.length).padStart(2, '0')}
-          foot={activeRules.length === 0 ? 'Nothing running' : 'Running quietly'}
-          tone="forest"
-          glyph="⚡"
-        />
-        <Stat
-          label="Saved places"
-          value={String(rules.length).padStart(2, '0')}
-          foot={`${rules.length === 1 ? '1 place' : `${rules.length} places`} configured`}
-          tone="slate"
-          glyph="◉"
-        />
-        <Stat
-          label="Triggers today"
-          value={String(todayCount).padStart(2, '0')}
-          foot={todayCount === 0 ? 'No crossings yet' : 'Boundary crossings'}
-          tone="terracotta"
-          glyph="↝"
-        />
-        <Stat
-          label="Signal"
-          value="±8"
-          suffix="m"
-          foot="High accuracy GPS"
-          tone="ochre"
-          glyph="⌖"
-        />
+      <section className="custom-action">
+        <div><span className="home-kicker">MAKE IT YOURS</span><h2>Another place. Another possibility.</h2><p>Build your own location-based action with a place, a trigger and what happens next.</p></div>
+        <Button onClick={onNew}>Create custom automation <span aria-hidden>+</span></Button>
+      </section>
+
+      <div className="home-summary" aria-label="Workspace summary">
+        <span><b>{activeRules.length}</b> enabled automations</span><span><b>{rules.length}</b> saved rules</span><span><b>{todayCount}</b> events today</span>
+        <span>{position ? 'Location accuracy ?' + formatAccuracy(position.accuracy) : 'Location not available'}</span>
       </div>
-
+      {locationError ? <details className="location-notice"><summary>Location needs attention ? you can still choose a place on the map</summary><p>{locationError}</p><Button size="sm" variant="ghost" onClick={startLocation}>Retry location</Button></details> : null}
       <div className="split split--7-5">
         <Panel className="map-panel" padded={false}>
           <div className="panel-head">
@@ -152,7 +156,7 @@ export function Overview({ onNew }: { onNew: () => void }) {
           </div>
           <TileMap
             center={mapCenter}
-            zoom={activeRules.length ? 13 : 11.5}
+            zoom={position ? 14 : activeRules.length ? 13 : 11.5}
             markers={markers}
             height={350}
           />
@@ -298,63 +302,6 @@ export function Overview({ onNew }: { onNew: () => void }) {
         GeoBuzz evaluates geofences on your device · your precise location never
         leaves the app
       </p>
-    </div>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  foot,
-  tone,
-  glyph,
-  suffix,
-}: {
-  label: string;
-  value: string;
-  foot: string;
-  tone: 'forest' | 'slate' | 'terracotta' | 'ochre';
-  glyph: string;
-  suffix?: string;
-}) {
-  return (
-    <Panel className="stat">
-      <div className="stat__top">
-        <span>{label}</span>
-        <em className={`stat__glyph stat__glyph--${tone}`}>{glyph}</em>
-      </div>
-      <div className="stat__value">
-        {value}
-        {suffix ? <small>{suffix}</small> : null}
-      </div>
-      <div className="stat__foot">{foot}</div>
-    </Panel>
-  );
-}
-
-function Radar({ count }: { count: number }) {
-  return (
-    <div className="radar" aria-hidden>
-      <span className="radar__ring" />
-      <span className="radar__ring" />
-      <span className="radar__ring" />
-      <span className="radar__ring" />
-      <span className="radar__sweep" />
-      {Array.from({ length: Math.min(count, 6) }).map((_, index) => {
-        const angle = (index / Math.max(count, 1)) * Math.PI * 2 + 0.5;
-        const distance = 34 + (index % 3) * 12;
-        return (
-          <span
-            key={index}
-            className="radar__blip"
-            style={{
-              left: `${50 + Math.cos(angle) * distance}%`,
-              top: `${50 + Math.sin(angle) * distance}%`,
-            }}
-          />
-        );
-      })}
-      <span className="radar__core" />
     </div>
   );
 }

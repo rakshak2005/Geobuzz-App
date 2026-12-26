@@ -60,7 +60,7 @@ export function Automations({
       <header className="page-head">
         <div>
           <Eyebrow>Workspace</Eyebrow>
-          <h1 className="display">Automations.</h1>
+          <h1 className="display">Your automations</h1>
           <p>
             {rules.filter((rule) => rule.isActive).length} active · {rules.length}{' '}
             total · built for the way you move.
@@ -199,24 +199,7 @@ export function Automations({
         </ul>
       )}
 
-      <Panel className="templates">
-        <Eyebrow>Start from a template</Eyebrow>
-        <h3>Popular routines, one tap away</h3>
-        <div className="templates__row">
-          {[
-            ['Work silence', 'Office · arrive → silent'],
-            ['Bus stop alert', 'Transit · approach → alarm'],
-            ['Home Wi-Fi', 'Home · arrive → Wi-Fi'],
-            ['Grocery note', 'Market · arrive → reminder'],
-          ].map(([title, body]) => (
-            <button key={title} className="template" onClick={onNew}>
-              <strong>{title}</strong>
-              <small>{body}</small>
-              <span aria-hidden>→</span>
-            </button>
-          ))}
-        </div>
-      </Panel>
+      <section className="automation-help"><div><h3>Make a place part of your routine.</h3><p>Choose journey alarms, sound control or arrival messages from Home.</p></div><a className="link" href="#/app">Explore features ?</a></section>
 
       <Modal
         open={pendingDelete !== null}

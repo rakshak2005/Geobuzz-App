@@ -49,7 +49,7 @@ export function Activity() {
       <header className="page-head">
         <div>
           <Eyebrow>Audit trail</Eyebrow>
-          <h1 className="display">Activity.</h1>
+          <h1 className="display">Activity</h1>
           <p>
             Every trigger, test and boundary crossing — stored on device first,
             synced when you are online.
