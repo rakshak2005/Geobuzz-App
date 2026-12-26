@@ -28,6 +28,7 @@ const formatRule = (row) => ({
     exitSoundProfileMode: row.exit_sound_profile_mode,
     alarmDurationSeconds: row.alarm_duration,
     alarmVibrate: row.alarm_vibrate,
+    smsRecipient: row.sms_recipient,
     reminderTitle: row.reminder_title,
     reminderMessage: row.reminder_message,
     isOneTime: row.is_one_time,
@@ -52,21 +53,31 @@ router.post('/', protect, async (req, res) => {
       isActive = true,
     } = req.body;
 
+    if (action.smsRecipient && (
+      action.type !== 'REMINDER' ||
+      !/^\+?[1-9]\d{6,14}$/.test(action.smsRecipient) ||
+      typeof action.reminderMessage !== 'string' ||
+      !action.reminderMessage.trim()
+    )) {
+      return res.status(400).json({ success: false, message: 'SMS requires a valid recipient and message.' });
+    }
+
     const query = `
       INSERT INTO rules (
         id, user_id, name, location_name, latitude, longitude, address,
         radius, trigger_type, near_threshold, trigger_immediately,
         action_type, sound_profile_mode, exit_sound_profile_mode,
         alarm_duration, alarm_vibrate, reminder_title, reminder_message,
-        is_one_time, is_active, updated_at
+        is_one_time, is_active, sms_recipient, updated_at
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7,
         $8, $9, $10, $11,
         $12, $13, $14,
         $15, $16, $17, $18,
-        $19, $20, NOW()
+        $19, $20, $21, NOW()
       )
       ON CONFLICT (id) DO UPDATE SET
+        sms_recipient = EXCLUDED.sms_recipient,
         name = EXCLUDED.name,
         location_name = EXCLUDED.location_name,
         latitude = EXCLUDED.latitude,
@@ -110,6 +121,7 @@ router.post('/', protect, async (req, res) => {
       action.reminderMessage || null,
       action.isOneTime || false,
       isActive !== false,
+      action.smsRecipient || null,
     ];
 
     const result = await db.query(query, values);
@@ -196,6 +208,15 @@ router.put('/:id', protect, async (req, res) => {
       isActive,
     } = req.body;
 
+    if (action.smsRecipient && (
+      action.type !== 'REMINDER' ||
+      !/^\+?[1-9]\d{6,14}$/.test(action.smsRecipient) ||
+      typeof action.reminderMessage !== 'string' ||
+      !action.reminderMessage.trim()
+    )) {
+      return res.status(400).json({ success: false, message: 'SMS requires a valid recipient and message.' });
+    }
+
     const query = `
       UPDATE rules SET
         name = COALESCE($1, name),
@@ -216,6 +237,7 @@ router.put('/:id', protect, async (req, res) => {
         reminder_message = COALESCE($16, reminder_message),
         is_one_time = COALESCE($17, is_one_time),
         is_active = COALESCE($18, is_active),
+        sms_recipient = $21,
         updated_at = NOW()
       WHERE id = $19 AND user_id = $20
       RETURNING *;
@@ -242,6 +264,7 @@ router.put('/:id', protect, async (req, res) => {
       isActive,
       req.params.id,
       req.user.id,
+      action.smsRecipient || null,
     ];
 
     const result = await db.query(query, values);

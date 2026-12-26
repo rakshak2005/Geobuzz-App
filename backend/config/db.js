@@ -100,6 +100,8 @@ const initializeDatabase = async () => {
       );
     `);
 
+    await client.query('ALTER TABLE rules ADD COLUMN IF NOT EXISTS sms_recipient TEXT');
+
     // 3. History Table
     await client.query(`
       CREATE TABLE IF NOT EXISTS history (
