@@ -212,13 +212,17 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return payload as T;
 }
 
-function fallbackForStatus(status: number): string {
+export function fallbackForStatus(status: number): string {
   if (status === 401) return 'Your session has expired. Please sign in again.';
   if (status === 403) return 'You do not have access to this resource.';
   if (status === 404) return 'We could not find that item.';
   if (status === 409) return 'That item already exists.';
   if (status >= 500) return 'The server had a problem. Please try again shortly.';
   return 'Something went wrong. Please try again.';
+}
+
+export function isSessionExpiredStatus(status: number): boolean {
+  return status === 401 || status === 403;
 }
 
 // ---------------------------------------------------------------------------

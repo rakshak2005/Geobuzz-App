@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, friendlyError, tokenStore, userStore } from './api';
+import { api, friendlyError, isSessionExpiredStatus, tokenStore, userStore } from './api';
 import {
   completeGoogleRedirect,
   GOOGLE_REDIRECT_PENDING_KEY,
@@ -155,7 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch((err) => {
         if (err && typeof err === 'object' && 'status' in err) {
           const status = Number((err as { status: unknown }).status);
-          if (status === 401 || status === 403) {
+          if (isSessionExpiredStatus(status)) {
             tokenStore.clear();
             if (mounted.current) setUser(null);
           }
