@@ -5,8 +5,14 @@ import 'package:vibration/vibration.dart';
 
 class AlarmService {
   static final AlarmService instance = AlarmService._init();
+  static const String _alarmAsset = 'sounds/geobuzz_alarm.wav';
+  static const double _startVolume = 0.15;
+  static const double _maxVolume = 1.0;
+  static const int _maxVolumeRampMs = 8000;
+
   final AudioPlayer _audioPlayer = AudioPlayer();
   Timer? _stopTimer;
+  Timer? _volumeTimer;
   final ValueNotifier<bool> isAlarmActive = ValueNotifier<bool>(false);
   final ValueNotifier<String?> activeAlarmRuleName = ValueNotifier<String?>(null);
 
@@ -36,13 +42,14 @@ class AlarmService {
       } catch (_) {}
     }
 
-    // Play Alarm Tone
+    // Play the bundled, original ringtone with a gentle volume fade-in.
     try {
       await _audioPlayer.setReleaseMode(ReleaseMode.loop);
-      // High quality Google Actions alarm sound
       await _audioPlayer.play(
-        UrlSource('https://actions.google.com/sounds/v1/alarms/digital_watch_alarm_long.ogg'),
+        AssetSource(_alarmAsset),
+        volume: _startVolume,
       );
+      _startVolumeRamp(durationSeconds);
     } catch (e) {
       debugPrint('Audio playback error: $e');
     }
@@ -54,9 +61,33 @@ class AlarmService {
     });
   }
 
+  void _startVolumeRamp(int durationSeconds) {
+    _volumeTimer?.cancel();
+    final int totalMs = durationSeconds.clamp(1, 300).toInt() * 1000;
+    final int rampMs = totalMs < _maxVolumeRampMs ? totalMs : _maxVolumeRampMs;
+    const int steps = 40;
+    final int stepMs = (rampMs / steps).ceil().clamp(1, 500).toInt();
+    var elapsed = 0;
+    _volumeTimer = Timer.periodic(Duration(milliseconds: stepMs), (timer) {
+      elapsed += stepMs;
+      final progress = (elapsed / rampMs).clamp(0.0, 1.0).toDouble();
+      final volume = _startVolume + (_maxVolume - _startVolume) * progress;
+      unawaited(_applyVolume(volume));
+      if (progress >= 1.0) timer.cancel();
+    });
+  }
+
+  Future<void> _applyVolume(double volume) async {
+    try {
+      await _audioPlayer.setVolume(volume);
+    } catch (_) {}
+  }
+
   Future<void> stopAlarm() async {
     _stopTimer?.cancel();
     _stopTimer = null;
+    _volumeTimer?.cancel();
+    _volumeTimer = null;
     isAlarmActive.value = false;
     activeAlarmRuleName.value = null;
 
