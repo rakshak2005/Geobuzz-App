@@ -1,3 +1,4 @@
+import { playAlarm } from './alarm';
 import {
   createContext,
   useCallback,
@@ -122,8 +123,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const testRule = useCallback(async (rule: Rule) => {
-    const trigger = rule.trigger.type === 'EXIT' ? 'EXIT' : 'ENTER';
+    if (rule.action.type !== 'ALARM') {
+      setError('This action must be tested on your Android phone. No action was executed.');
+      return;
+    }
+    const trigger = rule.trigger.type === 'EXIT' ? 'EXIT' : rule.trigger.type === 'NEAR' ? 'NEAR' : 'ENTER';
     try {
+      await playAlarm(rule.action.alarmDurationSeconds ?? 15, rule.name);
       const result = await api.createHistory({
         ruleId: rule.id,
         ruleName: rule.name,
@@ -131,7 +137,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         triggerType: trigger,
         actionType: rule.action.type,
         status: 'SUCCESS',
-        message: 'Test trigger from the GeoBuzz web app',
+        message: 'Browser alarm audio started by manual test. This does not test background location triggering.',
       });
       setHistory((current) => [result.data, ...current]);
     } catch (err) {

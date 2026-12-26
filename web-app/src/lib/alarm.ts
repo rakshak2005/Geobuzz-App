@@ -8,6 +8,20 @@ const BLOCKED_MESSAGE =
   'The browser blocked alarm audio. Tap "Test sound" or Test trigger again and allow sound for this site.';
 
 let context: AudioContext | null = null;
+function unlockAudio() {
+  try {
+    const ctx = getContext();
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    if (!cachedBuffer) void loadAlarmBuffer(ctx).catch(() => {});
+  } catch {
+    // Audio not supported; playback will report the issue when triggered.
+  }
+}
+// Unlock audio on the first user interaction so later automatic alarms are
+// allowed by browser autoplay policies.
+window.addEventListener('pointerdown', unlockAudio, { passive: true });
+window.addEventListener('keydown', unlockAudio);
+
 let alarmData: Promise<ArrayBuffer> | null = null;
 let cachedBuffer: { context: AudioContext; buffer: AudioBuffer } | null = null;
 let activeSource: AudioBufferSourceNode | null = null;
